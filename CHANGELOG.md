@@ -10,6 +10,10 @@ This project uses two-component release tags (`v1.5`) and three-component packag
 
 ## Unreleased
 
+### Changed
+
+- Pins k8s-utils-py v1.3 (maintenance release; no library change from v1.2).
+
 ### Fixed
 
 - MQTT consumer now re-subscribes on every connect, including when the broker resumes a persistent
