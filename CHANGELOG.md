@@ -8,11 +8,20 @@
 This project uses two-component release tags (`v1.5`) and three-component package versions
 (`1.5.0`); the two refer to the same release.
 
-## Unreleased
+## 1.9.0: 2026-12-10 (tag `v1.9`)
+
+No change to SDK code; upgrading from 1.8.0 needs no action.
 
 ### Changed
 
 - Pins k8s-utils-py v1.3 (maintenance release; no library change from v1.2).
+- Runtime dependency minimums are back to the 1.8.0 values (`redis[hiredis]>=5.0.1`,
+  `kafka-python>=2.3.2`, `sqlalchemy>=2.0.30`, `kubernetes>=28.1.0`, `paho-mqtt>=2.0,<3`). Grouped
+  Dependabot updates after 1.8.0 had raised them to the newest releases, which would have forced
+  every client onto those versions. kafka-python 3 in particular conflicts with clients that cap
+  it below 3, and the SDK uses no API that needs the newer versions.
+
+## 1.8.0: 2026-11-29 (tag `v1.8`)
 
 ### Fixed
 
