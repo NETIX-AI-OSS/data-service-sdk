@@ -471,7 +471,7 @@ requires-dist = [
 dev = [
     { name = "mypy", specifier = ">=1.10.0" },
     { name = "pre-commit", specifier = ">=4.3.0" },
-    { name = "prospector", specifier = ">=1.20.1" },
+    { name = "prospector", specifier = ">=1.21.0" },
     { name = "pylint", specifier = ">=4.1.5" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-cov", specifier = ">=4.0.0" },
@@ -1148,7 +1148,7 @@ wheels = [
 
 [[package]]
 name = "prospector"
-version = "1.20.1"
+version = "1.21.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dodgy" },
@@ -1166,9 +1166,9 @@ dependencies = [
     { name = "setoptconf-tmp" },
     { name = "toml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/44/7e/33fbdd7d453ebf834adf2c61f86bcbe5cf1e9dd23247a46b7b66bfde5dbc/prospector-1.20.1.tar.gz", hash = "sha256:7b6af1e6715962483adc0e4887a0a08ae23dd40727eb0f4fad4214dee804e0ff", size = 72188, upload-time = "2026-11-17T13:29:54.537Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/4f/34b4083734b923afc2ff9bc75b8c140a7379632c25d0b982376ec153ca29/prospector-1.21.0.tar.gz", hash = "sha256:86540262b8a20419d94271981157f59d15c25d1cf67dfa95b29c818c87aa204a", size = 72764, upload-time = "2026-12-07T11:37:32.86Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e9/f9/42e1547ccd2d658ec655861c91297360264714cb775b7ad3dfb3ab5ae56a/prospector-1.20.1-py3-none-any.whl", hash = "sha256:1dc9c8eeab1f70aa4ff4e7747d31376226303495c2cc27727d5cdfb950c0cca9", size = 98102, upload-time = "2026-11-17T13:29:53.262Z" },
+    { url = "https://files.pythonhosted.org/packages/1b/17/7c3da315f13115d74baf7e15dc92f4a8370ff69e95afa03437b4cd0480f7/prospector-1.21.0-py3-none-any.whl", hash = "sha256:364d305d06ca8934c6476d1663c6f0a803328afafe50ba65a4bbd789a885115f", size = 98759, upload-time = "2026-12-07T11:37:31.819Z" },
 ]
 
 [[package]]
