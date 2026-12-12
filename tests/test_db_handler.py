@@ -21,20 +21,18 @@ class DummyTable:
 
 
 class RecordingSession:
-    def __init__(self, behaviors: list[Exception] | None = None) -> None:
-        self.behaviors = behaviors or []
+    def __init__(self, behaviors: list[Exception | None] | None = None) -> None:
+        self.behaviors = list(behaviors or [])
         self.executed: list[tuple[Any, Any]] = []
         self.commit_calls = 0
         self.rollback_calls = 0
         self.closed = False
-        self._call_index = 0
 
     def execute(self, statement: Any, params: Any = None) -> None:
-        if self._call_index < len(self.behaviors):
-            exc = self.behaviors[self._call_index]
-            self._call_index += 1
-            raise exc
-        self._call_index += 1
+        if self.behaviors:
+            exc = self.behaviors.pop(0)
+            if exc is not None:
+                raise exc
         if isinstance(statement, DummyInsertBuilder):
             self.executed.append((statement.label, params))
         elif isinstance(statement, tuple):
@@ -61,15 +59,13 @@ def build_handler(session: RecordingSession) -> DataHandler:
     return handler
 
 
-def test_insert_tsdb_bulk_success() -> None:
+def test_insert_tsdb_bulk_trims_unknown_columns_and_commits() -> None:
     session = RecordingSession()
     handler = build_handler(session)
 
     handler.insert_tsdb([{"a": 1, "b": 2, "c": 9}, {"a": 3, "b": 4}])
 
-    assert session.executed == [
-        ("INSERT", [{"a": 1, "b": 2}, {"a": 3, "b": 4}]),
-    ]
+    assert session.executed == [("INSERT", [{"a": 1, "b": 2}, {"a": 3, "b": 4}])]
     assert session.commit_calls == 1
     assert session.rollback_calls == 0
 
@@ -80,13 +76,9 @@ def test_insert_tsdb_bulk_integrity_error_falls_back_to_linear() -> None:
 
     handler.insert_tsdb([{"a": 1, "b": 2}, {"a": 3, "b": 4}])
 
-    # first bulk attempt failed, then two linear inserts
-    assert session.rollback_calls >= 1
-    assert session.commit_calls == 2  # commits from linear path
-    assert session.executed == [
-        ("INSERT", {"a": 1, "b": 2}),
-        ("INSERT", {"a": 3, "b": 4}),
-    ]
+    assert session.rollback_calls == 1
+    assert session.commit_calls == 2
+    assert session.executed == [("INSERT", {"a": 1, "b": 2}), ("INSERT", {"a": 3, "b": 4})]
 
 
 def test_insert_tsdb_retries_after_generic_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -94,10 +86,7 @@ def test_insert_tsdb_retries_after_generic_error(monkeypatch: pytest.MonkeyPatch
     recovering_session = RecordingSession()
     handler = build_handler(failing_session)
 
-    def reset_session() -> None:
-        handler.session = cast(Any, recovering_session)
-
-    monkeypatch.setattr(handler, "_reset_session", reset_session)
+    monkeypatch.setattr(handler, "_reset_session", lambda: setattr(handler, "session", cast(Any, recovering_session)))
 
     handler.insert_tsdb([{"a": 9, "b": 8}])
 
@@ -106,88 +95,75 @@ def test_insert_tsdb_retries_after_generic_error(monkeypatch: pytest.MonkeyPatch
     assert recovering_session.commit_calls == 1
 
 
-def test_insert_tsdb_returns_on_empty() -> None:
+def test_insert_tsdb_linear_accepts_single_mapping() -> None:
     session = RecordingSession()
     handler = build_handler(session)
-    handler.insert_tsdb([])
-    assert not session.executed
 
+    handler.insert_tsdb_linear({"a": 1, "b": 2, "extra": 3})
 
-def test_insert_tsdb_linear_accepts_dict() -> None:
-    session = RecordingSession()
-    handler = build_handler(session)
-    handler.insert_tsdb_linear({"a": 1, "b": 2})
     assert session.executed == [("INSERT", {"a": 1, "b": 2})]
+    assert session.commit_calls == 1
 
 
-def test_insert_tsdb_linear_not_supported_error() -> None:
-    class FailingTable(DummyTable):
-        def insert(self) -> DummyInsertBuilder:
-            class Builder(DummyInsertBuilder):
-                def values(self, row: Any) -> tuple[str, Any]:  # pylint: disable=unused-argument
-                    raise NotSupportedError("stmt", None, Exception("bad"))
-
-            return Builder()
-
-    session = RecordingSession()
+@pytest.mark.parametrize(
+    ("error", "expected_log"),
+    [
+        (NotSupportedError("stmt", None, Exception("bad")), "Bad payload"),
+        (IntegrityError("", {}, Exception("dup")), "Duplicate payload"),
+    ],
+)
+def test_insert_tsdb_linear_skips_bad_row_and_inserts_remaining(
+    error: Exception,
+    expected_log: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    session = RecordingSession(behaviors=[error, None])
     handler = build_handler(session)
-    handler.table = cast(Any, FailingTable())
 
-    handler.insert_tsdb_linear([{"a": 1, "b": 2}])
+    with caplog.at_level("WARNING"):
+        handler.insert_tsdb_linear([{"a": 1, "b": 2}, {"a": 3, "b": 4}])
 
     assert session.rollback_calls == 1
-    assert not session.executed
+    assert session.commit_calls == 1
+    assert session.executed == [("INSERT", {"a": 3, "b": 4})]
+    assert expected_log in caplog.text
 
 
-def test_insert_tsdb_linear_integrity_error() -> None:
-    session = RecordingSession(behaviors=[IntegrityError("", {}, Exception("err"))])
-    handler = build_handler(session)
-
-    handler.insert_tsdb_linear([{"a": 1, "b": 2}])
-
-    assert session.rollback_calls == 1
-    assert session.commit_calls == 0
-    assert not session.executed
-
-
-def test_insert_tsdb_linear_empty_input() -> None:
-    session = RecordingSession()
-    handler = build_handler(session)
-    handler.insert_tsdb_linear([])
-    assert not session.executed
-
-
-def test_insert_tsdb_linear_recovers_from_exception(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_insert_tsdb_linear_recovers_from_exception_with_partial_row(monkeypatch: pytest.MonkeyPatch) -> None:
     session = RecordingSession(behaviors=[RuntimeError("boom")])
     handler = build_handler(session)
+    reset_calls = 0
 
     def reset_session() -> None:
-        session.behaviors = []
+        nonlocal reset_calls
+        reset_calls += 1
 
     monkeypatch.setattr(handler, "_reset_session", reset_session)
 
-    handler.insert_tsdb_linear([{"a": 1}])  # missing 'b' covers serialization branch
+    handler.insert_tsdb_linear([{"a": 1}])  # missing 'b' exercises partial-column serialization
 
+    assert reset_calls == 1
     assert session.rollback_calls == 1
     assert session.commit_calls == 1
     assert session.executed == [("INSERT", {"a": 1})]
 
 
-def test_insert_tsdb_requires_session() -> None:
-    handler = DataHandler("u", "p", "h", "5432", "db")
-    handler.table = cast(Any, DummyTable())
-    handler.session = None
-    handler.column_list = ["a"]
+@pytest.mark.parametrize("method", ["insert_tsdb", "insert_tsdb_linear"])
+def test_insert_methods_return_early_on_empty_input(method: str) -> None:
+    session = RecordingSession()
+    handler = build_handler(session)
 
-    with pytest.raises(RuntimeError):
-        handler.insert_tsdb([{"a": 1}])
+    getattr(handler, method)([])
+
+    assert not session.executed
+    assert session.commit_calls == 0
 
 
-def test_insert_tsdb_linear_requires_session() -> None:
-    handler = DataHandler("u", "p", "h", "5432", "db")
-    handler.table = cast(Any, DummyTable())
-    handler.session = None
-    handler.column_list = ["a"]
+@pytest.mark.parametrize("method", ["insert_tsdb", "insert_tsdb_linear"])
+@pytest.mark.parametrize("missing_attr", ["session", "table"])
+def test_insert_methods_require_initialized_session_and_table(method: str, missing_attr: str) -> None:
+    handler = build_handler(RecordingSession())
+    setattr(handler, missing_attr, None)
 
-    with pytest.raises(RuntimeError):
-        handler.insert_tsdb_linear([{"a": 1}])
+    with pytest.raises(RuntimeError, match="not initialized"):
+        getattr(handler, method)([{"a": 1}])

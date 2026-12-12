@@ -46,23 +46,38 @@ class DummyMqttHandler:
         self.transport = (port, tls, ca_file)
 
 
-def test_subscription_factory_kafka(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("config", "expected_args"),
+    [
+        (
+            {
+                "kafka_topic_subscribe": "t",
+                "kafka_bootstrap_servers": "b1,b2",
+                "kafka_ts_group_id": "g",
+                "kafka_ts_offset_reset": "latest",
+                "kafka_ts_auto_commit": False,
+                "polling_interval_secs": 5.0,
+            },
+            ("t", "b1,b2", "g", "latest", False, 5.0),
+        ),
+        (
+            {"kafka_topic_subscribe": "t", "kafka_bootstrap_servers": "b1"},
+            ("t", "b1", "", "earliest", True, 30),
+        ),
+    ],
+)
+def test_subscription_factory_kafka(
+    monkeypatch: pytest.MonkeyPatch,
+    config: dict[str, Any],
+    expected_args: tuple[str, str, str, str, bool, float],
+) -> None:
     monkeypatch.setattr(subscription_factory, "kafka_handler", type("K", (), {"KafkaHandler": DummyKafkaHandler}))
 
-    config: dict[str, Any] = {
-        "kafka_topic_subscribe": "t",
-        "kafka_bootstrap_servers": "b1,b2",
-        "kafka_ts_group_id": "g",
-        "kafka_ts_offset_reset": "earliest",
-        "kafka_ts_auto_commit": True,
-        "polling_interval_secs": 5.0,
-    }
     controller = cast(
         DummyKafkaHandler, subscription_factory.Factory.get_subscription_controller(SUBSCRIPTION_TYPE["kafka"], config)
     )
 
-    assert controller.init_args is not None
-    assert controller.init_args[0] == "t"
+    assert controller.init_args == expected_args
 
 
 def test_subscription_factory_never_sends_platform_credentials_to_tenant_broker(
@@ -90,38 +105,30 @@ def test_subscription_factory_never_sends_platform_credentials_to_tenant_broker(
     assert "sasl_plain_password" not in captured
 
 
-def test_subscription_factory_mqtt(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("extra_config", "expected_transport"),
+    [
+        ({}, (1883, False, None)),
+        (
+            {"mqtt_port": 8883, "mqtt_tls": True, "mqtt_ca_file": "/etc/mqtt/tls/ca.crt"},
+            (8883, True, "/etc/mqtt/tls/ca.crt"),
+        ),
+    ],
+)
+def test_subscription_factory_mqtt_transport_scoping(
+    monkeypatch: pytest.MonkeyPatch,
+    extra_config: dict[str, Any],
+    expected_transport: tuple[int, bool, str | None],
+) -> None:
     monkeypatch.setattr(subscription_factory, "mqtt_handler", type("M", (), {"MqttHandler": DummyMqttHandler}))
 
-    config: dict[str, Any] = {"topic": "t", "host": "h", "user": "u", "password": "p"}
+    config: dict[str, Any] = {"topic": "t", "host": "h", "user": "u", "password": "p", **extra_config}
     controller = cast(
         DummyMqttHandler, subscription_factory.Factory.get_subscription_controller(SUBSCRIPTION_TYPE["mqtt"], config)
     )
 
     assert controller.init_args == ("t", "h", "u", "p")
-    assert controller.transport == (1883, False, None)
-
-
-def test_subscription_factory_mqtt_keeps_tls_scoped_to_selected_connection(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(subscription_factory, "mqtt_handler", type("M", (), {"MqttHandler": DummyMqttHandler}))
-
-    controller = cast(
-        DummyMqttHandler,
-        subscription_factory.Factory.get_subscription_controller(
-            SUBSCRIPTION_TYPE["mqtt"],
-            {
-                "topic": "t",
-                "host": "emqx-listeners.platform.svc.cluster.local",
-                "user": "u",
-                "password": "p",
-                "mqtt_port": 8883,
-                "mqtt_tls": True,
-                "mqtt_ca_file": "/etc/mqtt/tls/ca.crt",
-            },
-        ),
-    )
-
-    assert controller.transport == (8883, True, "/etc/mqtt/tls/ca.crt")
+    assert controller.transport == expected_transport
 
 
 def test_subscription_manager_sets_controller(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -136,5 +143,4 @@ def test_subscription_manager_sets_controller(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_subscription_factory_unknown() -> None:
-    controller = subscription_factory.Factory.get_subscription_controller("unknown", {})
-    assert controller is None
+    assert subscription_factory.Factory.get_subscription_controller("unknown", {}) is None

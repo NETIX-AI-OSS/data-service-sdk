@@ -7,67 +7,56 @@ import pytest
 from framework.utils import redis_timeseries
 
 
-def test_redis_timeseries_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: dict[str, Any] = {}
+@pytest.mark.parametrize(
+    ("cluster_env", "target_attr", "expect_dynamic_startup_nodes"),
+    [
+        ("true", "RedisCluster", False),
+        ("false", "Redis", None),
+    ],
+)
+def test_redis_timeseries_client_mode_and_singleton_reuse(
+    monkeypatch: pytest.MonkeyPatch,
+    cluster_env: str,
+    target_attr: str,
+    expect_dynamic_startup_nodes: bool | None,
+) -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
 
-    class DummyRedisCluster:
+    class DummyClient:
         @classmethod
-        def from_url(cls, url: str, **kwargs: Any) -> DummyRedisCluster:
-            calls["url"] = url
-            calls["kwargs"] = kwargs
+        def from_url(cls, url: str, **kwargs: Any) -> object:
+            calls.append((url, kwargs))
             return cls()
 
-    monkeypatch.setenv("REDIS_CLUSTER", "true")
+    monkeypatch.setenv("REDIS_CLUSTER", cluster_env)
     monkeypatch.setenv("REDIS_PASSWORD", "pwd")
     monkeypatch.setenv("REDIS_HOST", "host")
     monkeypatch.setenv("REDIS_PORT", "6379")
+    monkeypatch.setattr(redis_timeseries, target_attr, DummyClient)
+    monkeypatch.setattr(redis_timeseries.RedisTimeseries, "cls_instance", None)
 
-    monkeypatch.setattr(redis_timeseries, "RedisCluster", DummyRedisCluster)
+    first = redis_timeseries.RedisTimeseries.get_redis_instance()
+    second = redis_timeseries.RedisTimeseries.get_redis_instance()
 
-    redis_timeseries.RedisTimeseries.cls_instance = None
-    instance = redis_timeseries.RedisTimeseries.get_redis_instance()
-
-    assert isinstance(cast(Any, instance), DummyRedisCluster)
-    assert calls["url"].startswith("redis://:pwd@host:6379")
-    # Regression: dynamic startup nodes off, else it locks to stale pod IPs
-    assert calls["kwargs"]["dynamic_startup_nodes"] is False
-    assert calls["kwargs"]["socket_connect_timeout"] > 0
-    assert calls["kwargs"]["socket_timeout"] > 0
-
-
-def test_redis_timeseries_non_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: dict[str, Any] = {}
-
-    class DummyRedis:
-        @classmethod
-        def from_url(cls, url: str, **kwargs: Any) -> DummyRedis:
-            calls["url"] = url
-            calls["kwargs"] = kwargs
-            return cls()
-
-    monkeypatch.setenv("REDIS_CLUSTER", "false")
-    monkeypatch.setenv("REDIS_PASSWORD", "pwd")
-    monkeypatch.setenv("REDIS_HOST", "host")
-    monkeypatch.setenv("REDIS_PORT", "6379")
-
-    monkeypatch.setattr(redis_timeseries, "Redis", DummyRedis)
-
-    redis_timeseries.RedisTimeseries.cls_instance = None
-    instance = redis_timeseries.RedisTimeseries.get_redis_instance()
-
-    assert isinstance(cast(Any, instance), DummyRedis)
-    assert calls["url"].startswith("redis://:pwd@host:6379")
-    # Single-node clients need bounded connect/read timeouts to fail fast
-    assert "dynamic_startup_nodes" not in calls["kwargs"]
-    assert calls["kwargs"]["socket_connect_timeout"] > 0
-    assert calls["kwargs"]["socket_timeout"] > 0
+    assert isinstance(cast(Any, first), DummyClient)
+    assert first is second
+    assert len(calls) == 1
+    url, kwargs = calls[0]
+    assert url == "redis://:pwd@host:6379"
+    assert kwargs["socket_connect_timeout"] > 0
+    assert kwargs["socket_timeout"] > 0
+    if expect_dynamic_startup_nodes is None:
+        assert "dynamic_startup_nodes" not in kwargs
+    else:
+        # Regression: dynamic startup nodes off, else it locks to stale pod IPs
+        assert kwargs["dynamic_startup_nodes"] is expect_dynamic_startup_nodes
 
 
-def test_redis_timeseries_raises_when_instance_missing() -> None:
+def test_redis_timeseries_raises_when_instance_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     class DummyInstance:
         redis_instance = None
 
-    redis_timeseries.RedisTimeseries.cls_instance = DummyInstance()  # type: ignore[assignment]
+    monkeypatch.setattr(redis_timeseries.RedisTimeseries, "cls_instance", DummyInstance())
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="not initialized"):
         redis_timeseries.RedisTimeseries.get_redis_instance()
