@@ -461,7 +461,7 @@ requires-dist = [
     { name = "kafka-python", specifier = ">=2.3.2" },
     { name = "kubernetes", specifier = ">=28.1.0" },
     { name = "paho-mqtt", specifier = ">=2.0,<3" },
-    { name = "redis", extras = ["hiredis"], specifier = ">=5.0.1" },
+    { name = "redis", extras = ["hiredis"], specifier = ">=8.2.0" },
     { name = "requests", specifier = ">=2.33.0" },
     { name = "sqlalchemy", specifier = ">=2.0.30" },
     { name = "transitions", specifier = ">=0.9.0" },
