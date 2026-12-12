@@ -6,10 +6,22 @@ from typing import Any, cast
 import pytest
 
 from framework.handlers.output import api_controller, kafka_controller, tsdb_controller
+from framework.types import TsdbOutputConfig
+
+TSDB_CONFIG: TsdbOutputConfig = {
+    "user": "u",
+    "password": "p",
+    "host": "h",
+    "port": "5432",
+    "db": "d",
+    "table_name": "tbl",
+    "table_schema": [],
+}
 
 
 class DummyKafkaHandler:
-    def __init__(self) -> None:
+    def __init__(self, *, fail_produce: bool = False) -> None:
+        self.fail_produce = fail_produce
         self.produced: list[Any] = []
         self.flushed = False
         self.topic_name: str | None = None
@@ -20,10 +32,49 @@ class DummyKafkaHandler:
         self.bootstrap_servers = bootstrap_servers
 
     def produce(self, key: str, value: Any) -> None:
+        if self.fail_produce:
+            raise RuntimeError("boom")
         self.produced.append((key, value))
 
     def flush(self) -> None:
         self.flushed = True
+
+
+class DummyTableHandler:
+    calls: list[tuple[tuple[Any, ...], str, Any]] = []  # noqa: RUF012
+
+    def __init__(self, *args: Any) -> None:
+        self.conn_args = args
+
+    def make_table_if_not_exists(self, table_name: str, schema: Any) -> None:
+        self.calls.append((self.conn_args, table_name, schema))
+
+
+class DummyDataHandler:
+    created = 0
+    fail_insert = False
+
+    def __init__(self, *_args: Any) -> None:
+        DummyDataHandler.created += 1
+        self.tables_set: list[str] = []
+        self.inserted: list[Any] = []
+
+    def set_table(self, table_name: str) -> None:
+        self.tables_set.append(table_name)
+
+    def insert_tsdb(self, msgs: Any) -> None:
+        if self.fail_insert:
+            raise RuntimeError("db down")
+        self.inserted.append(msgs)
+
+
+def _setup_tsdb(monkeypatch: pytest.MonkeyPatch, *, fail_insert: bool = False) -> tsdb_controller.TsdbOutputController:
+    DummyTableHandler.calls = []
+    DummyDataHandler.created = 0
+    DummyDataHandler.fail_insert = fail_insert
+    monkeypatch.setattr(tsdb_controller, "TableHandler", DummyTableHandler)
+    monkeypatch.setattr(tsdb_controller, "DataHandler", DummyDataHandler)
+    return tsdb_controller.TsdbOutputController(TSDB_CONFIG)
 
 
 def test_kafka_output_controller_produce_and_batch(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -34,21 +85,25 @@ def test_kafka_output_controller_produce_and_batch(monkeypatch: pytest.MonkeyPat
     controller.batch_produce([{"id": 2}, {"id": 3}])
 
     handler = cast(DummyKafkaHandler, controller.kafka_handler)
+    assert (handler.topic_name, handler.bootstrap_servers) == ("t", "b")
     assert handler.produced == [("1", {"id": 1, "v": "x"}), ("2", {"id": 2}), ("3", {"id": 3})]
     assert handler.flushed is True
 
 
-def test_kafka_output_controller_handles_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    class FailingKafkaHandler(DummyKafkaHandler):
-        def produce(self, key: str, value: Any) -> None:
-            _ = (key, value)
-            raise RuntimeError("boom")
-
-    monkeypatch.setattr(kafka_controller, "KafkaHandler", FailingKafkaHandler)
+def test_kafka_output_controller_logs_errors_and_skips_flush(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(kafka_controller, "KafkaHandler", lambda: DummyKafkaHandler(fail_produce=True))
     controller = kafka_controller.KafkaOutputController({"bootstrap_servers": "b", "topic": "t"})
 
-    controller.produce({"id": 1})
-    controller.batch_produce([{"id": 2}])
+    with caplog.at_level("ERROR"):
+        controller.produce({"id": 1})
+        controller.batch_produce([{"id": 2}])
+
+    handler = cast(DummyKafkaHandler, controller.kafka_handler)
+    assert handler.flushed is False
+    assert caplog.text.count("boom") == 2
 
 
 def test_api_output_controller_posts(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -59,8 +114,8 @@ def test_api_output_controller_posts(monkeypatch: pytest.MonkeyPatch) -> None:
         return "ok"
 
     monkeypatch.setattr(api_controller.requests, "post", fake_post)
-
     controller = api_controller.ApiOutputController({"url": "u", "url_batch": "ub", "timeout": 1.5})
+
     controller.produce({"id": 1})
     controller.batch_produce([{"id": 2}])
 
@@ -70,127 +125,52 @@ def test_api_output_controller_posts(monkeypatch: pytest.MonkeyPatch) -> None:
     ]
 
 
-def test_api_output_controller_handles_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_post(_url: str, _json: Any, _timeout: float) -> None:
-        raise RuntimeError("fail")
+def test_api_output_controller_logs_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    attempted: list[str] = []
+
+    def fake_post(url: str, json: Any, timeout: float) -> None:
+        _ = (json, timeout)
+        attempted.append(url)
+        raise RuntimeError("network fail")
 
     monkeypatch.setattr(api_controller.requests, "post", fake_post)
-
     controller = api_controller.ApiOutputController({"url": "u", "url_batch": "ub", "timeout": 1.5})
-    controller.produce({"id": 1})
-    controller.batch_produce([{"id": 2}])
+
+    with caplog.at_level("ERROR"):
+        controller.produce({"id": 1})
+        controller.batch_produce([{"id": 2}])
+
+    assert attempted == ["u", "ub"]
+    assert caplog.text.count("network fail") == 2
 
 
-def test_tsdb_output_controller_retries_on_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    class DummyTableHandler:
-        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
-            self.tables: list[Any] = []
-
-        def make_table_if_not_exists(self, table_name: str, _schema: Any) -> None:
-            self.tables.append(table_name)
-
-    class DummyDataHandler:
-        created = 0
-
-        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
-            DummyDataHandler.created += 1
-            self.inserted: list[Any] = []
-
-        def set_table(self, _table_name: str) -> None:
-            return None
-
-        def insert_tsdb(self, _msgs: Any) -> None:
-            raise RuntimeError("boom")
-
-    monkeypatch.setattr(tsdb_controller, "TableHandler", DummyTableHandler)
-    monkeypatch.setattr(tsdb_controller, "DataHandler", DummyDataHandler)
-
-    controller = tsdb_controller.TsdbOutputController(
-        {
-            "user": "u",
-            "password": "p",
-            "host": "h",
-            "port": "5432",
-            "db": "d",
-            "table_name": "tbl",
-            "table_schema": [],
-        }
-    )
+def test_tsdb_output_controller_initializes_table_and_inserts(monkeypatch: pytest.MonkeyPatch) -> None:
+    controller = _setup_tsdb(monkeypatch)
 
     controller.produce({"id": 1})
+    controller.batch_produce([{"id": 2}, {"id": 3}])
 
-    assert DummyDataHandler.created >= 2
-
-
-def test_tsdb_output_controller_batch_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    class DummyTableHandler:
-        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
-            return None
-
-        def make_table_if_not_exists(self, _table_name: str, _schema: Any) -> None:
-            return None
-
-    class DummyDataHandler:
-        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
-            self.inserted: list[Any] = []
-
-        def set_table(self, _table_name: str) -> None:
-            return None
-
-        def insert_tsdb(self, msgs: Any) -> None:
-            self.inserted.append(msgs)
-
-    monkeypatch.setattr(tsdb_controller, "TableHandler", DummyTableHandler)
-    monkeypatch.setattr(tsdb_controller, "DataHandler", DummyDataHandler)
-
-    controller = tsdb_controller.TsdbOutputController(
-        {
-            "user": "u",
-            "password": "p",
-            "host": "h",
-            "port": "5432",
-            "db": "d",
-            "table_name": "tbl",
-            "table_schema": [],
-        }
-    )
-
-    controller.batch_produce([{"id": 1}])
-
-    assert cast(Any, controller.data_handler).inserted == [[{"id": 1}]]
+    assert DummyTableHandler.calls == [(("u", "p", "h", "5432", "d"), "tbl", [])]
+    data_handler = cast(DummyDataHandler, controller.data_handler)
+    assert data_handler.tables_set == ["tbl"]
+    assert data_handler.inserted == [[{"id": 1}], [{"id": 2}, {"id": 3}]]
 
 
-def test_tsdb_output_controller_batch_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    class DummyTableHandler:
-        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
-            return None
+def test_tsdb_output_controller_reinitializes_on_produce_error_only(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    controller = _setup_tsdb(monkeypatch, fail_insert=True)
 
-        def make_table_if_not_exists(self, _table_name: str, _schema: Any) -> None:
-            return None
+    with caplog.at_level("ERROR"):
+        controller.produce({"id": 1})
+        assert DummyDataHandler.created == 2
+        assert cast(DummyDataHandler, controller.data_handler).tables_set == ["tbl"]
 
-    class DummyDataHandler:
-        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
-            return None
+        controller.batch_produce([{"id": 2}])
+        assert DummyDataHandler.created == 2
 
-        def set_table(self, _table_name: str) -> None:
-            return None
-
-        def insert_tsdb(self, _msgs: Any) -> None:
-            raise RuntimeError("fail")
-
-    monkeypatch.setattr(tsdb_controller, "TableHandler", DummyTableHandler)
-    monkeypatch.setattr(tsdb_controller, "DataHandler", DummyDataHandler)
-
-    controller = tsdb_controller.TsdbOutputController(
-        {
-            "user": "u",
-            "password": "p",
-            "host": "h",
-            "port": "5432",
-            "db": "d",
-            "table_name": "tbl",
-            "table_schema": [],
-        }
-    )
-
-    controller.batch_produce([{"id": 1}])
+    assert caplog.text.count("db down") == 2

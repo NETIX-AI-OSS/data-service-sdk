@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+# pylint: disable=protected-access,too-many-instance-attributes
+import json
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -8,8 +10,8 @@ import pytest
 from framework.handlers.utils import mqtt_handler
 
 
-def make_dummy_message(payload: bytes, **overrides: Any) -> Any:
-    message_data = {
+def make_dummy_message(payload: Any, **overrides: Any) -> Any:
+    message_data: dict[str, Any] = {
         "payload": payload,
         "topic": "topic",
         "qos": 0,
@@ -21,83 +23,52 @@ def make_dummy_message(payload: bytes, **overrides: Any) -> Any:
     return SimpleNamespace(**message_data)
 
 
-class DummyClient:  # pylint: disable=too-many-instance-attributes
+class DummyClient:
     def __init__(self, client_id: str = "") -> None:
         self.client_id = client_id
-        self.call_history: dict[str, Any] = {
-            "connect_calls": [],
-            "subscribe_calls": [],
-            "reconnect_calls": 0,
-            "disconnect_calls": 0,
-            "loop_count": 0,
-        }
-        self.results: dict[str, Any] = {
-            "connect": mqtt_handler.mqtt.MQTT_ERR_SUCCESS,
-            "reconnect": mqtt_handler.mqtt.MQTT_ERR_SUCCESS,
-            "subscribe": mqtt_handler.mqtt.MQTT_ERR_SUCCESS,
-        }
-        self.config: dict[str, Any] = {
-            "username_pw": None,
-            "logger": None,
-        }
+        self.connect_calls: list[tuple[str, int, int]] = []
+        self.subscribe_calls: list[tuple[str, int]] = []
+        self.reconnect_calls = 0
+        self.disconnect_calls = 0
+        self.loop_count = 0
+        self.connect_result: int = mqtt_handler.mqtt.MQTT_ERR_SUCCESS
+        self.reconnect_result: int = mqtt_handler.mqtt.MQTT_ERR_SUCCESS
+        self.subscribe_result: int = mqtt_handler.mqtt.MQTT_ERR_SUCCESS
+        self.username_pw: tuple[str | None, str | None] | None = None
+        self.logger: Any = None
+        self.max_queued_messages: int | None = None
         self.events: list[tuple[str, Any]] = []
-        self.callbacks: dict[str, Any] = {
-            "on_connect": None,
-            "on_disconnect": None,
-            "on_message": None,
-        }
-
-    @property
-    def on_connect(self) -> Any:
-        return self.callbacks["on_connect"]
-
-    @on_connect.setter
-    def on_connect(self, value: Any) -> None:
-        self.callbacks["on_connect"] = value
-
-    @property
-    def on_disconnect(self) -> Any:
-        return self.callbacks["on_disconnect"]
-
-    @on_disconnect.setter
-    def on_disconnect(self, value: Any) -> None:
-        self.callbacks["on_disconnect"] = value
-
-    @property
-    def on_message(self) -> Any:
-        return self.callbacks["on_message"]
-
-    @on_message.setter
-    def on_message(self, value: Any) -> None:
-        self.callbacks["on_message"] = value
+        self.on_connect: Any = None
+        self.on_disconnect: Any = None
+        self.on_message: Any = None
 
     def enable_logger(self, logger: Any = None) -> None:
-        self.config["logger"] = logger
+        self.logger = logger
 
     def username_pw_set(self, username: str | None, password: str | None = None) -> None:
-        self.config["username_pw"] = (username, password)
+        self.username_pw = (username, password)
 
     def reconnect_delay_set(self, min_delay: int = 1, max_delay: int = 120) -> None:
         _ = (min_delay, max_delay)
 
     def max_queued_messages_set(self, max_queued_messages: int) -> None:
-        self.config["max_queued_messages"] = max_queued_messages
+        self.max_queued_messages = max_queued_messages
 
     def connect(self, host: str, port: int = 1883, keepalive: int = 60) -> int:
-        self.call_history["connect_calls"].append((host, port, keepalive))
-        return cast(int, self.results["connect"])
+        self.connect_calls.append((host, port, keepalive))
+        return self.connect_result
 
     def reconnect(self) -> int:
-        self.call_history["reconnect_calls"] += 1
-        return cast(int, self.results["reconnect"])
+        self.reconnect_calls += 1
+        return self.reconnect_result
 
     def subscribe(self, topic: str, qos: int = 0) -> tuple[int, int]:
-        self.call_history["subscribe_calls"].append((topic, qos))
-        return cast(int, self.results["subscribe"]), len(self.call_history["subscribe_calls"])
+        self.subscribe_calls.append((topic, qos))
+        return self.subscribe_result, len(self.subscribe_calls)
 
     def loop(self, timeout: float = 1.0) -> int:
         _ = timeout
-        self.call_history["loop_count"] += 1
+        self.loop_count += 1
         if not self.events:
             raise KeyboardInterrupt()
 
@@ -110,18 +81,12 @@ class DummyClient:  # pylint: disable=too-many-instance-attributes
         if event_name == "connect_error":
             callback = self.on_connect
             if callable(callback):
-                callback(
-                    self,
-                    None,
-                    SimpleNamespace(session_present=False),
-                    event_value,
-                    None,
-                )
+                callback(self, None, SimpleNamespace(session_present=False), event_value, None)
             return mqtt_handler.mqtt.MQTT_ERR_SUCCESS
         if event_name == "message":
-            message_callback = self.on_message
-            if callable(message_callback):
-                message_callback(self, None, event_value)
+            callback = self.on_message
+            if callable(callback):
+                callback(self, None, event_value)
             return mqtt_handler.mqtt.MQTT_ERR_SUCCESS
         if event_name == "disconnect":
             callback = self.on_disconnect
@@ -135,7 +100,7 @@ class DummyClient:  # pylint: disable=too-many-instance-attributes
         raise AssertionError(f"Unknown event: {event_name}")
 
     def disconnect(self, *_args: Any, **_kwargs: Any) -> int:
-        self.call_history["disconnect_calls"] += 1
+        self.disconnect_calls += 1
         return mqtt_handler.mqtt.MQTT_ERR_SUCCESS
 
 
@@ -143,8 +108,7 @@ def install_dummy_client(monkeypatch: pytest.MonkeyPatch, events: list[tuple[str
     client = DummyClient()
     client.events = list(events)
 
-    def fake_client(*args: Any, **kwargs: Any) -> DummyClient:
-        _ = args
+    def fake_client(*_args: Any, **kwargs: Any) -> DummyClient:
         if "client_id" in kwargs:
             client.client_id = kwargs["client_id"]
         return client
@@ -153,25 +117,17 @@ def install_dummy_client(monkeypatch: pytest.MonkeyPatch, events: list[tuple[str
     return client
 
 
-def build_consumer_state(**kwargs: Any) -> Any:
-    return mqtt_handler._MqttConsumerState(**kwargs)
+def consumer_state(handler: mqtt_handler.MqttHandler) -> Any:
+    return cast(Any, handler)._MqttHandler__consumer_state
 
 
-def invoke_handler_method(handler: mqtt_handler.MqttHandler, name: str, *args: Any) -> Any:
-    return getattr(handler, name)(*args)
-
-
-def set_handler_attr(handler: mqtt_handler.MqttHandler, name: str, value: Any) -> None:
-    setattr(handler, name, value)
-
-
-def get_handler_attr(handler: mqtt_handler.MqttHandler, name: str) -> Any:
-    return getattr(handler, name)
+def set_consumer_state(handler: mqtt_handler.MqttHandler, state: Any) -> None:
+    cast(Any, handler)._MqttHandler__consumer_state = state
 
 
 def record_retry_waits(handler: mqtt_handler.MqttHandler) -> list[float]:
     waits: list[float] = []
-    state = get_handler_attr(handler, "_MqttHandler__consumer_state")
+    state = consumer_state(handler)
 
     def record_wait(delay: float) -> bool:
         waits.append(delay)
@@ -186,18 +142,14 @@ def test_mqtt_handler_consume_json_object(monkeypatch: pytest.MonkeyPatch) -> No
         monkeypatch,
         [
             ("connect", False),
-            (
-                "message",
-                make_dummy_message(b'{"k": 1}', topic="sensor/a", qos=1, retain=True, mid=12, dup=False),
-            ),
+            ("message", make_dummy_message(b'{"k": 1}', topic="sensor/a", qos=1, retain=True, mid=12, dup=False)),
         ],
     )
 
     handler = mqtt_handler.MqttHandler()
     handler.init_consumer("t", "h", "u", "p")
 
-    gen = handler.consume()
-    result = next(gen)
+    result = next(handler.consume())
     assert result["data"] == {"k": 1}
     assert result["error"] is None
     metadata = result["metadata"]
@@ -212,9 +164,9 @@ def test_mqtt_handler_consume_json_object(monkeypatch: pytest.MonkeyPatch) -> No
     assert metadata["payload_format"] == "json"
     assert isinstance(metadata["received_at_ms"], int)
     assert isinstance(metadata["received_at_iso"], str)
-    assert client.call_history["connect_calls"] == [("h", 1883, 25)]
-    assert client.call_history["subscribe_calls"] == [("t", 0)]
-    assert client.config["username_pw"] == ("u", "p")
+    assert client.connect_calls == [("h", 1883, 25)]
+    assert client.subscribe_calls == [("t", 0)]
+    assert client.username_pw == ("u", "p")
     assert client.client_id.startswith("dsdk-")
 
 
@@ -241,88 +193,77 @@ def test_mqtt_handler_consumer_uses_verified_tls_and_custom_ca(monkeypatch: pyte
     assert next(handler.consume())["data"] == 42
     assert constructed[0]["tls"] is True
     assert constructed[0]["ca_file"] == "/etc/mqtt/tls/ca.crt"
-    assert client.call_history["connect_calls"] == [("emqx-listeners.platform.svc.cluster.local", 8883, 25)]
+    assert client.connect_calls == [("emqx-listeners.platform.svc.cluster.local", 8883, 25)]
 
 
-def test_mqtt_handler_rejects_ca_without_tls() -> None:
-    with pytest.raises(ValueError, match="CA file requires TLS"):
-        mqtt_handler.MqttHandler().init_consumer("topic", "host", "user", "password", ca_file="/ca.crt")
+@pytest.mark.parametrize(
+    ("kwargs", "exc_type", "match"),
+    [
+        ({"ca_file": "/ca.crt"}, ValueError, "CA file requires TLS"),
+        ({"tls": cast(Any, "false")}, TypeError, "TLS flag must be a boolean"),
+        ({"port": 0}, ValueError, "port must be an integer"),
+        ({"port": 65536}, ValueError, "port must be an integer"),
+        ({"port": cast(Any, "not-a-port")}, ValueError, "port must be an integer"),
+        ({"port": True}, ValueError, "port must be an integer"),
+    ],
+)
+def test_mqtt_handler_rejects_invalid_transport_and_preserves_existing_consumer(
+    kwargs: dict[str, Any],
+    exc_type: type[Exception],
+    match: str,
+) -> None:
+    handler = mqtt_handler.MqttHandler()
+    handler.init_consumer("active", "host", "user", "password")
+    existing_state = consumer_state(handler)
+
+    with pytest.raises(exc_type, match=match):
+        handler.init_consumer("topic", "host", "user", "password", **kwargs)
+
+    assert consumer_state(handler) is existing_state
+    assert not existing_state.closed.is_set()
 
 
-def test_mqtt_handler_rejects_string_tls_flag() -> None:
-    with pytest.raises(TypeError, match="TLS flag must be a boolean"):
-        mqtt_handler.MqttHandler().init_consumer("topic", "host", "user", "password", tls=cast(Any, "false"))
-
-
-@pytest.mark.parametrize("port", [0, 65536, "not-a-port", True])
-def test_mqtt_handler_rejects_invalid_port(port: Any) -> None:
-    with pytest.raises(ValueError, match="port must be an integer"):
-        mqtt_handler.MqttHandler().init_consumer("topic", "host", "user", "password", port=port)
-
-
-def test_mqtt_handler_consume_json_primitive(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_dummy_client(
-        monkeypatch,
-        [
-            ("connect", False),
-            ("message", make_dummy_message(b'"raw-value"', topic="sensor/b")),
-        ],
-    )
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        (b'"raw-value"', ("raw-value", None, "json")),
+        (bytearray(b'{"a": 1}'), ({"a": 1}, None, "json")),
+        (99, (99, None, "json")),
+        (None, (b"", "json_decode_error", "raw_bytes")),
+        (b"plain-text", (b"plain-text", "json_decode_error", "raw_bytes")),
+        (b"\xff\xfe\xfd", (b"\xff\xfe\xfd", "unicode_decode_error", "raw_bytes")),
+    ],
+)
+def test_mqtt_handler_consume_payload_normalization_and_parse_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    payload: Any,
+    expected: tuple[Any, str | None, str],
+) -> None:
+    expected_data, expected_error, expected_format = expected
+    install_dummy_client(monkeypatch, [("connect", False), ("message", make_dummy_message(payload, topic="sensor/b"))])
 
     handler = mqtt_handler.MqttHandler()
     handler.init_consumer("t", "h", "u", "p")
 
     gen = handler.consume()
-    result = next(gen)
-    assert result["data"] == "raw-value"
-    assert result["error"] is None
-    assert result["metadata"]["payload_format"] == "json"
+    with caplog.at_level("WARNING"):
+        result = next(gen)
+
+    assert result["data"] == expected_data
+    assert result["metadata"]["payload_format"] == expected_format
+    if expected_error is None:
+        assert result["error"] is None
+    else:
+        assert result["error"] is not None
+        assert result["error"]["type"] == expected_error
+        assert expected_error in caplog.text
 
     with pytest.raises(KeyboardInterrupt):
         next(gen)
 
 
-def test_mqtt_handler_consume_utf8_non_json(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_dummy_client(
-        monkeypatch,
-        [
-            ("connect", False),
-            ("message", make_dummy_message(b"plain-text")),
-        ],
-    )
-
-    handler = mqtt_handler.MqttHandler()
-    handler.init_consumer("t", "h", "u", "p")
-
-    gen = handler.consume()
-    result = next(gen)
-    assert result["data"] == b"plain-text"
-    assert result["error"] is not None
-    assert result["error"]["type"] == "json_decode_error"
-    assert result["metadata"]["payload_format"] == "raw_bytes"
-
-
-def test_mqtt_handler_consume_non_utf8_payload(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_dummy_client(
-        monkeypatch,
-        [
-            ("connect", False),
-            ("message", make_dummy_message(b"\xff\xfe\xfd")),
-        ],
-    )
-
-    handler = mqtt_handler.MqttHandler()
-    handler.init_consumer("t", "h", "u", "p")
-
-    gen = handler.consume()
-    result = next(gen)
-    assert result["data"] == b"\xff\xfe\xfd"
-    assert result["error"] is not None
-    assert result["error"]["type"] == "unicode_decode_error"
-    assert result["metadata"]["payload_format"] == "raw_bytes"
-
-
-def test_mqtt_handler_consume_subscribes_once_for_multiple_messages(
+def test_mqtt_handler_reuses_client_and_subscribes_once_across_messages_and_generators(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = install_dummy_client(
@@ -331,6 +272,7 @@ def test_mqtt_handler_consume_subscribes_once_for_multiple_messages(
             ("connect", False),
             ("message", make_dummy_message(b'{"k": 1}', topic="sensor/1")),
             ("message", make_dummy_message(b'{"k": 2}', topic="sensor/2")),
+            ("message", make_dummy_message(b'{"k": 3}', topic="sensor/3")),
         ],
     )
 
@@ -338,99 +280,27 @@ def test_mqtt_handler_consume_subscribes_once_for_multiple_messages(
     handler.init_consumer("t", "h", "u", "p")
 
     gen = handler.consume()
-    first = next(gen)
-    second = next(gen)
-    assert first["data"] == {"k": 1}
-    assert second["data"] == {"k": 2}
-    assert client.call_history["connect_calls"] == [("h", 1883, 25)]
-    assert client.call_history["subscribe_calls"] == [("t", 0)]
-    assert client.call_history["reconnect_calls"] == 0
+    assert next(gen)["data"] == {"k": 1}
+    assert next(gen)["data"] == {"k": 2}
+    # A new consume() generator reuses the same connected client.
+    assert next(handler.consume())["data"] == {"k": 3}
+    assert client.connect_calls == [("h", 1883, 25)]
+    assert client.subscribe_calls == [("t", 0)]
+    assert client.reconnect_calls == 0
 
 
-def test_mqtt_handler_reuses_existing_client_across_new_consume_generators(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = install_dummy_client(
-        monkeypatch,
-        [
-            ("connect", False),
-            ("message", make_dummy_message(b'{"k": 1}', topic="sensor/1")),
-            ("message", make_dummy_message(b'{"k": 2}', topic="sensor/2")),
-        ],
-    )
-
-    handler = mqtt_handler.MqttHandler()
-    handler.init_consumer("t", "h", "u", "p")
-
-    first = next(handler.consume())
-    second = next(handler.consume())
-    assert first["data"] == {"k": 1}
-    assert second["data"] == {"k": 2}
-    assert client.call_history["connect_calls"] == [("h", 1883, 25)]
-    assert client.call_history["subscribe_calls"] == [("t", 0)]
-
-
-def test_mqtt_handler_consume_resubscribes_on_resumed_session(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_mqtt_handler_consume_resubscribes_on_resumed_session(monkeypatch: pytest.MonkeyPatch) -> None:
     """A resumed persistent session is no proof the subscription survived: subscribe anyway."""
     client = install_dummy_client(
         monkeypatch,
-        [
-            ("connect", True),
-            ("message", make_dummy_message(b'{"k": 3}', topic="sensor/resume")),
-        ],
+        [("connect", True), ("message", make_dummy_message(b'{"k": 3}', topic="sensor/resume"))],
     )
 
     handler = mqtt_handler.MqttHandler()
     handler.init_consumer("t", "h", "u", "p")
 
-    result = next(handler.consume())
-    assert result["data"] == {"k": 3}
-    assert client.call_history["subscribe_calls"] == [("t", 0)]
-
-
-def test_mqtt_handler_produce_and_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[Any] = []
-
-    def fake_single(*_args: Any, **_kwargs: Any) -> None:
-        calls.append(("ok", _args, _kwargs))
-
-    monkeypatch.setattr(mqtt_handler.publish, "single", fake_single)
-
-    handler = mqtt_handler.MqttHandler()
-    handler.init_producer("t", "h", "u", "p")
-    handler.produce({"k": 1})
-
-    assert calls
-
-    def raise_single(*_args: Any, **_kwargs: Any) -> None:
-        raise RuntimeError("fail")
-
-    monkeypatch.setattr(mqtt_handler.publish, "single", raise_single)
-    handler.produce({"k": 2})
-
-
-def test_mqtt_handler_flush_is_noop() -> None:
-    handler = mqtt_handler.MqttHandler()
-    handler.flush()
-
-
-def test_mqtt_handler_requires_init() -> None:
-    handler = mqtt_handler.MqttHandler()
-
-    with pytest.raises(RuntimeError):
-        next(handler.consume())
-
-    with pytest.raises(RuntimeError):
-        handler.produce({"k": 1})
-
-
-def test_mqtt_handler_normalize_payload_variants() -> None:
-    normalize_payload = mqtt_handler.MqttHandler._normalize_payload
-    assert normalize_payload(bytearray(b"a")) == b"a"
-    assert normalize_payload(None) == b""
-    assert normalize_payload(99) == b"99"
+    assert next(handler.consume())["data"] == {"k": 3}
+    assert client.subscribe_calls == [("t", 0)]
 
 
 def test_mqtt_handler_consume_reconnect_resubscribes_even_when_session_resumed(
@@ -452,15 +322,55 @@ def test_mqtt_handler_consume_reconnect_resubscribes_even_when_session_resumed(
     handler = mqtt_handler.MqttHandler()
     handler.init_consumer("t", "h", "u", "p")
 
-    result = next(handler.consume())
-    assert result["data"] == {"k": 4}
-    assert client.call_history["subscribe_calls"] == [("t", 0), ("t", 0)]
-    assert client.call_history["reconnect_calls"] == 1
+    assert next(handler.consume())["data"] == {"k": 4}
+    assert client.subscribe_calls == [("t", 0), ("t", 0)]
+    assert client.reconnect_calls == 1
 
 
-def test_mqtt_handler_close_consumer_disconnects_client(
+def test_mqtt_handler_produce_logs_error_and_flush_is_noop(
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    monkeypatch.setattr(mqtt_handler.publish, "single", lambda *a, **kw: calls.append((a, kw)))
+
+    handler = mqtt_handler.MqttHandler()
+    handler.flush()
+    handler.init_producer("t", "h", "u", "p")
+    handler.produce({"k": 1})
+
+    assert calls == [
+        (
+            ("t",),
+            {
+                "payload": json.dumps({"k": 1}),
+                "qos": 1,
+                "hostname": "h",
+                "auth": {"username": "u", "password": "p"},
+                "tls": None,
+                "client_id": "",
+            },
+        )
+    ]
+
+    def raise_single(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("publish fail")
+
+    monkeypatch.setattr(mqtt_handler.publish, "single", raise_single)
+    with caplog.at_level("ERROR"):
+        handler.produce({"k": 2})
+    assert "publish fail" in caplog.text
+
+
+def test_mqtt_handler_requires_init() -> None:
+    handler = mqtt_handler.MqttHandler()
+    with pytest.raises(RuntimeError, match="not initialized"):
+        next(handler.consume())
+    with pytest.raises(RuntimeError, match="not initialized"):
+        handler.produce({"k": 1})
+
+
+def test_mqtt_handler_close_consumer_disconnects_client(monkeypatch: pytest.MonkeyPatch) -> None:
     client = install_dummy_client(monkeypatch, [("connect", False)])
 
     handler = mqtt_handler.MqttHandler()
@@ -469,125 +379,52 @@ def test_mqtt_handler_close_consumer_disconnects_client(
         next(handler.consume())
 
     handler.close_consumer()
-    assert client.call_history["disconnect_calls"] == 1
+    assert client.disconnect_calls == 1
+    assert consumer_state(handler) is None
 
 
-def test_mqtt_handler_on_connect_sets_error_for_nonzero_reason_code() -> None:
+def test_mqtt_handler_callbacks_without_state_are_noops() -> None:
     handler = mqtt_handler.MqttHandler()
-    set_handler_attr(
-        handler,
-        "_MqttHandler__consumer_state",
-        build_consumer_state(client_id="client-id"),
-    )
+    client = cast(Any, DummyClient())
+    handler._on_connect(client, None, cast(Any, SimpleNamespace(session_present=False)), 0, None)
+    handler._on_disconnect(client, None, None, 0, None)
+    handler._on_message(client, None, make_dummy_message(b"ignored"))
+
+
+@pytest.mark.parametrize(
+    ("init_topic", "reason_code", "subscribe_rc", "expected_error"),
+    [
+        (False, 5, mqtt_handler.mqtt.MQTT_ERR_SUCCESS, "failed: 5"),
+        (False, 0, mqtt_handler.mqtt.MQTT_ERR_SUCCESS, "topic not configured"),
+        (True, 0, 7, "subscribe failed"),
+    ],
+)
+def test_mqtt_handler_on_connect_error_conditions(
+    init_topic: bool,
+    reason_code: int,
+    subscribe_rc: int,
+    expected_error: str,
+) -> None:
+    handler = mqtt_handler.MqttHandler()
+    if init_topic:
+        handler.init_consumer("t", "h", "u", "p")
+    else:
+        set_consumer_state(handler, mqtt_handler._MqttConsumerState(client_id="client-id"))
+
     client = DummyClient()
+    client.subscribe_result = subscribe_rc
+    handler._on_connect(cast(Any, client), None, cast(Any, SimpleNamespace(session_present=False)), reason_code, None)
 
-    invoke_handler_method(
-        handler,
-        "_on_connect",
-        cast(Any, client),
-        None,
-        cast(Any, SimpleNamespace(session_present=False)),
-        5,
-        None,
-    )
-
-    error = get_handler_attr(handler, "_MqttHandler__consumer_state").connect_error
-    assert error is not None
-    assert "failed: 5" in str(error)
+    state = consumer_state(handler)
+    assert state.connected is False
+    assert state.connect_error is not None
+    assert expected_error in str(state.connect_error)
 
 
-def test_mqtt_handler_on_connect_without_state_is_noop() -> None:
+@pytest.mark.parametrize("reason_code", [0, None])
+def test_mqtt_handler_on_disconnect_handles_clean_disconnect(reason_code: int | None) -> None:
     handler = mqtt_handler.MqttHandler()
-    invoke_handler_method(
-        handler,
-        "_on_connect",
-        cast(Any, DummyClient()),
-        None,
-        cast(Any, SimpleNamespace(session_present=False)),
-        0,
-        None,
-    )
+    set_consumer_state(handler, mqtt_handler._MqttConsumerState(client_id="client-id", connected=True))
 
-
-def test_mqtt_handler_on_connect_requires_topic_for_new_session() -> None:
-    handler = mqtt_handler.MqttHandler()
-    set_handler_attr(
-        handler,
-        "_MqttHandler__consumer_state",
-        build_consumer_state(client_id="client-id"),
-    )
-    client = DummyClient()
-
-    invoke_handler_method(
-        handler,
-        "_on_connect",
-        cast(Any, client),
-        None,
-        cast(Any, SimpleNamespace(session_present=False)),
-        0,
-        None,
-    )
-
-    error = get_handler_attr(handler, "_MqttHandler__consumer_state").connect_error
-    assert error is not None
-    assert str(error) == "MQTT consumer topic not configured"
-
-
-def test_mqtt_handler_on_connect_sets_error_when_subscribe_fails() -> None:
-    handler = mqtt_handler.MqttHandler()
-    handler.init_consumer("t", "h", "u", "p")
-    client = DummyClient()
-    client.results["subscribe"] = 7
-
-    invoke_handler_method(
-        handler,
-        "_on_connect",
-        cast(Any, client),
-        None,
-        cast(Any, SimpleNamespace(session_present=False)),
-        0,
-        None,
-    )
-
-    error = get_handler_attr(handler, "_MqttHandler__consumer_state").connect_error
-    assert error is not None
-    assert "subscribe failed" in str(error)
-
-
-def test_mqtt_handler_on_disconnect_handles_clean_disconnect() -> None:
-    handler = mqtt_handler.MqttHandler()
-    set_handler_attr(
-        handler,
-        "_MqttHandler__consumer_state",
-        build_consumer_state(client_id="client-id", connected=True),
-    )
-
-    invoke_handler_method(handler, "_on_disconnect", cast(Any, DummyClient()), None, None, 0, None)
-    assert get_handler_attr(handler, "_MqttHandler__consumer_state").connected is False
-
-    get_handler_attr(handler, "_MqttHandler__consumer_state").connected = True
-    invoke_handler_method(handler, "_on_disconnect", cast(Any, DummyClient()), None, None, None, None)
-    assert get_handler_attr(handler, "_MqttHandler__consumer_state").connected is False
-
-
-def test_mqtt_handler_on_disconnect_without_state_is_noop() -> None:
-    invoke_handler_method(
-        mqtt_handler.MqttHandler(),
-        "_on_disconnect",
-        cast(Any, DummyClient()),
-        None,
-        None,
-        0,
-        None,
-    )
-
-
-def test_mqtt_handler_on_message_without_queue_is_noop() -> None:
-    handler = mqtt_handler.MqttHandler()
-    invoke_handler_method(
-        handler,
-        "_on_message",
-        cast(Any, DummyClient()),
-        None,
-        make_dummy_message(b"ignored"),
-    )
+    handler._on_disconnect(cast(Any, DummyClient()), None, None, reason_code, None)
+    assert consumer_state(handler).connected is False
