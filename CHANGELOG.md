@@ -8,6 +8,14 @@
 This project uses two-component release tags (`v1.5`) and three-component package versions
 (`1.5.0`); the two refer to the same release.
 
+## Unreleased
+
+### Fixed
+
+- `Timeseries.redis_timeseries_producer` and `TimeseriesQuery.redis_timeseries` now resolve the
+  shared Redis client lazily on first attribute access instead of at module import time, avoiding
+  import-time `RedisClusterUnreachableError` failures when Redis is transiently unreachable.
+
 ## 1.9.0: 2026-12-10 (tag `v1.9`)
 
 No change to SDK code; upgrading from 1.8.0 needs no action.

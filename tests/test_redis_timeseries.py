@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 import pytest
+from redis.exceptions import RedisClusterUnreachableError
 
 from framework.utils import redis_timeseries
 
@@ -60,3 +61,32 @@ def test_redis_timeseries_raises_when_instance_missing(monkeypatch: pytest.Monke
 
     with pytest.raises(RuntimeError, match="not initialized"):
         redis_timeseries.RedisTimeseries.get_redis_instance()
+
+
+def test_redis_timeseries_retries_after_init_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts = 0
+    expected_client = object()
+
+    class FlakyClusterClient:
+        @classmethod
+        def from_url(cls, _url: str, **_kwargs: Any) -> object:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise RedisClusterUnreachableError("cluster unavailable")
+            return expected_client
+
+    monkeypatch.setenv("REDIS_CLUSTER", "true")
+    monkeypatch.setattr(redis_timeseries, "RedisCluster", FlakyClusterClient)
+    monkeypatch.setattr(redis_timeseries.RedisTimeseries, "cls_instance", None)
+
+    with pytest.raises(RedisClusterUnreachableError, match="cluster unavailable"):
+        redis_timeseries.RedisTimeseries.get_redis_instance()
+    assert redis_timeseries.RedisTimeseries.cls_instance is None
+
+    first = redis_timeseries.RedisTimeseries.get_redis_instance()
+    second = redis_timeseries.RedisTimeseries.get_redis_instance()
+
+    assert attempts == 2
+    assert first is expected_client
+    assert second is expected_client

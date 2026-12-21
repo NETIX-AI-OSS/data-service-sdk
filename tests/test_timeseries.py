@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 # pylint: disable=too-many-arguments,too-many-positional-arguments
+import importlib.util
 from typing import Any
 
 import pytest
 from redis import ResponseError
+from redis.exceptions import RedisClusterUnreachableError
 
-from framework.utils import timeseries
+from framework.utils import redis_timeseries, timeseries
 from framework.utils.timeseries import AggregationMethod, Timeseries, TimeseriesQuery
 from framework.utils.timeseries_manager import TimeseriesManger
 
@@ -185,3 +187,105 @@ def test_default_retention_used_for_direct_and_manager_creation(dummy_redis: Dum
         {"key": "42", "retention": timeseries.DEFAULT_RETENTION_MSECS, "labels": {"id": "42"}, "policy": "BLOCK"},
         {"key": "43", "retention": timeseries.DEFAULT_RETENTION_MSECS, "labels": {"id": "43"}, "policy": "BLOCK"},
     ]
+
+
+def test_importing_timeseries_does_not_connect_to_redis(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_on_connect(cls: type[redis_timeseries.RedisTimeseries]) -> Any:
+        _ = cls
+        raise AssertionError("Redis connection must not run at module import time")
+
+    monkeypatch.setattr(redis_timeseries.RedisTimeseries, "cls_instance", None)
+    monkeypatch.setattr(redis_timeseries.RedisTimeseries, "get_redis_instance", classmethod(fail_on_connect))
+
+    assert timeseries.__file__ is not None
+    spec = importlib.util.spec_from_file_location("_test_lazy_timeseries", timeseries.__file__)
+    assert spec is not None and spec.loader is not None
+    fresh_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh_module)
+
+    assert hasattr(fresh_module, "Timeseries")
+    assert hasattr(fresh_module, "TimeseriesQuery")
+
+
+def test_lazy_redis_timeseries_initializes_once_and_caches(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    class DummyClient(DummyRedis):
+        @classmethod
+        def from_url(cls, url: str, **_kwargs: Any) -> DummyRedis:
+            calls.append(url)
+            return cls()
+
+    monkeypatch.setenv("REDIS_CLUSTER", "false")
+    monkeypatch.setattr(redis_timeseries, "Redis", DummyClient)
+    monkeypatch.setattr(redis_timeseries.RedisTimeseries, "cls_instance", None)
+
+    query = TimeseriesQuery()
+    assert not calls
+
+    from_query_cls = TimeseriesQuery.redis_timeseries
+    from_query_instance = query.redis_timeseries
+    from_ts_cls = Timeseries.redis_timeseries_producer
+    from_ts_instance = Timeseries("lazy-1").redis_timeseries_producer
+
+    assert len(calls) == 1
+    assert from_query_cls is from_query_instance
+    assert from_query_cls is from_ts_cls
+    assert from_query_cls is from_ts_instance
+
+
+def test_lazy_redis_timeseries_retries_after_failed_init(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts = 0
+    created_client = DummyRedis()
+
+    class FlakyClusterClient:
+        @classmethod
+        def from_url(cls, _url: str, **_kwargs: Any) -> DummyRedis:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise RedisClusterUnreachableError("transient cluster timeout")
+            return created_client
+
+    monkeypatch.setenv("REDIS_CLUSTER", "true")
+    monkeypatch.setattr(redis_timeseries, "RedisCluster", FlakyClusterClient)
+    monkeypatch.setattr(redis_timeseries.RedisTimeseries, "cls_instance", None)
+
+    with pytest.raises(RedisClusterUnreachableError, match="transient cluster timeout"):
+        _ = TimeseriesQuery.redis_timeseries
+    assert redis_timeseries.RedisTimeseries.cls_instance is None
+
+    resolved_producer = Timeseries.redis_timeseries_producer
+    resolved_query = TimeseriesQuery().redis_timeseries
+
+    assert attempts == 2
+    assert resolved_producer is created_client
+    assert resolved_query is created_client
+
+
+def test_lazy_redis_timeseries_supports_instance_and_class_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    shared_client = DummyRedis()
+    instance_override = DummyRedis()
+    class_override = DummyRedis()
+
+    monkeypatch.setattr(
+        timeseries.RedisTimeseries,
+        "get_redis_instance",
+        classmethod(lambda cls: shared_client),
+    )
+
+    query = TimeseriesQuery()
+    query.redis_timeseries = instance_override
+    assert query.redis_timeseries is instance_override
+    assert TimeseriesQuery().redis_timeseries is shared_client
+
+    with monkeypatch.context() as mp:
+        mp.setattr(TimeseriesQuery, "redis_timeseries", class_override)
+        mp.setattr(Timeseries, "redis_timeseries_producer", class_override)
+        assert TimeseriesQuery.redis_timeseries is class_override
+        assert TimeseriesQuery().redis_timeseries is class_override
+        assert Timeseries.redis_timeseries_producer is class_override
+        assert Timeseries("override-1").redis_timeseries_producer is class_override
+
+    assert TimeseriesQuery.redis_timeseries is shared_client
+    assert Timeseries.redis_timeseries_producer is shared_client

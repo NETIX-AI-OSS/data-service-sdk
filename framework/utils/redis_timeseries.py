@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from dataclasses import dataclass
 from typing import TypeVar
 
@@ -18,6 +19,7 @@ _DYNAMIC_STARTUP_NODES = False
 # Bound connect/read timeouts so a stale pod IP fails fast, not OS TCP timeout
 _SOCKET_CONNECT_TIMEOUT_SECS = float(os.environ.get("REDIS_SOCKET_CONNECT_TIMEOUT_SECS", "2"))
 _SOCKET_TIMEOUT_SECS = float(os.environ.get("REDIS_SOCKET_TIMEOUT_SECS", "5"))
+_INIT_LOCK = threading.Lock()
 
 
 @dataclass
@@ -48,9 +50,10 @@ class RedisTimeseries:
 
     @classmethod
     def get_redis_instance(cls) -> Redis | RedisCluster:
-        logger.info("Getting redis instance")
-        if cls.cls_instance is None:
-            cls.cls_instance = RedisTimeseries()
-        if cls.cls_instance.redis_instance is None:
-            raise RuntimeError("Redis instance not initialized")
-        return cls.cls_instance.redis_instance
+        with _INIT_LOCK:
+            if cls.cls_instance is None:
+                logger.info("Getting redis instance")
+                cls.cls_instance = RedisTimeseries()
+            if cls.cls_instance.redis_instance is None:
+                raise RuntimeError("Redis instance not initialized")
+            return cls.cls_instance.redis_instance
