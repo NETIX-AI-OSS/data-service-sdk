@@ -66,10 +66,15 @@ class RedisTimeseriesWrapper(Protocol):
 
 
 class _LazyRedisTimeseries:
-    """Resolve the shared RedisTimeSeries client on first attribute access."""
+    """Resolve the shared RedisTimeSeries client on first access."""
 
     def __get__(self, obj: object, objtype: type[object] | None = None) -> RedisTimeseriesWrapper:
+        if obj is None:
+            return cast(RedisTimeseriesWrapper, self)
         return cast(RedisTimeseriesWrapper, RedisTimeseries.get_redis_instance())
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(RedisTimeseries.get_redis_instance(), name)
 
 
 # redis based timeseries class
