@@ -65,13 +65,23 @@ class RedisTimeseriesWrapper(Protocol):
         """Remove one or more series keys without blocking Redis."""
 
 
+class _LazyRedisTimeseries:
+    """Resolve the shared RedisTimeSeries client on first access."""
+
+    def __get__(self, obj: object, objtype: type[object] | None = None) -> RedisTimeseriesWrapper:
+        if obj is None:
+            return cast(RedisTimeseriesWrapper, self)
+        return cast(RedisTimeseriesWrapper, RedisTimeseries.get_redis_instance())
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(RedisTimeseries.get_redis_instance(), name)
+
+
 # redis based timeseries class
 @dataclass
 class Timeseries:
     # info: TimeseriesInfo
-    redis_timeseries_producer: RedisTimeseriesWrapper = cast(  # noqa: RUF009
-        RedisTimeseriesWrapper, RedisTimeseries.get_redis_instance()
-    )
+    redis_timeseries_producer = _LazyRedisTimeseries()
 
     def __init__(self, ts_id: str, meta: dict[str, Any] | None = None, retention_msecs: int | None = None) -> None:
         if retention_msecs is None:
@@ -81,9 +91,8 @@ class Timeseries:
         self.id = str(ts_id)  # pylint: disable=invalid-name
         logger.debug("ts init : %s", self.id)
         labels = {"id": self.id}
-        redis_timeseries_producer = RedisTimeseries.get_redis_instance()
         try:
-            redis_timeseries_producer.ts().create(
+            self.redis_timeseries_producer.ts().create(
                 self.id, retention_msecs=retention_msecs, labels=labels, duplicate_policy="BLOCK"
             )
         except ResponseError as exc:
@@ -145,7 +154,7 @@ class Timeseries:
 
 
 class TimeseriesQuery:
-    redis_timeseries: RedisTimeseriesWrapper = cast(RedisTimeseriesWrapper, RedisTimeseries.get_redis_instance())
+    redis_timeseries = _LazyRedisTimeseries()
 
     def query_last(self, ts_id: int, count: int = 1) -> list[Any]:
         return cast(list[Any], self.redis_timeseries.ts().revrange(ts_id, from_time="-", to_time="+", count=count))
