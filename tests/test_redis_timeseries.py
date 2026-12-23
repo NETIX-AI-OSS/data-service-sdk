@@ -31,6 +31,7 @@ def test_redis_timeseries_client_mode_and_singleton_reuse(
             return cls()
 
     monkeypatch.setenv("REDIS_CLUSTER", cluster_env)
+    monkeypatch.delenv("REDIS_USERNAME", raising=False)
     monkeypatch.setenv("REDIS_PASSWORD", "pwd")
     monkeypatch.setenv("REDIS_HOST", "host")
     monkeypatch.setenv("REDIS_PORT", "6379")
