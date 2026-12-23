@@ -8,7 +8,7 @@
 This project uses two-component release tags (`v1.5`) and three-component package versions
 (`1.5.0`); the two refer to the same release.
 
-## 1.10.0: unreleased
+## 1.10.0: 2026-12-23 (tag `v1.10`)
 
 ### Added
 
