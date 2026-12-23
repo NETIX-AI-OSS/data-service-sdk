@@ -30,6 +30,7 @@ def test_redis_timeseries_client_mode_and_singleton_reuse(
             return cls()
 
     monkeypatch.setenv("REDIS_CLUSTER", cluster_env)
+    monkeypatch.delenv("REDIS_USERNAME", raising=False)
     monkeypatch.setenv("REDIS_PASSWORD", "pwd")
     monkeypatch.setenv("REDIS_HOST", "host")
     monkeypatch.setenv("REDIS_PORT", "6379")
@@ -51,6 +52,22 @@ def test_redis_timeseries_client_mode_and_singleton_reuse(
     else:
         # Regression: dynamic startup nodes off, else it locks to stale pod IPs
         assert kwargs["dynamic_startup_nodes"] is expect_dynamic_startup_nodes
+
+
+@pytest.mark.parametrize("cluster", ["true", "false"])
+def test_a_username_signs_in(monkeypatch: pytest.MonkeyPatch, cluster: str) -> None:
+    calls: list[str] = []
+    for name in ("Redis", "RedisCluster"):
+        monkeypatch.setattr(
+            redis_timeseries, name, type(name, (), {"from_url": staticmethod(lambda url, **kwargs: calls.append(url))})
+        )
+    monkeypatch.setenv("REDIS_CLUSTER", cluster)
+    monkeypatch.setenv("REDIS_USERNAME", "svc:app")
+    monkeypatch.setenv("REDIS_PASSWORD", "pwd")
+    monkeypatch.setenv("REDIS_HOST", "host")
+    monkeypatch.setenv("REDIS_PORT", "6379")
+    redis_timeseries.RedisTimeseries()
+    assert calls == ["redis://svc%3Aapp:pwd@host:6379"]
 
 
 def test_redis_timeseries_raises_when_instance_missing(monkeypatch: pytest.MonkeyPatch) -> None:

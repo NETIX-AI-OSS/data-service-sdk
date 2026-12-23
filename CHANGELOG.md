@@ -8,7 +8,12 @@
 This project uses two-component release tags (`v1.5`) and three-component package versions
 (`1.5.0`); the two refer to the same release.
 
-## Unreleased
+## 1.10.0: 2026-12-23 (tag `v1.10`)
+
+### Added
+
+- `REDIS_USERNAME` signs in to Redis as that ACL user. Unset, the password authenticates as the default user, as
+  before.
 
 ### Fixed
 
