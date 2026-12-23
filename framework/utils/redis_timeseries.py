@@ -5,6 +5,7 @@ import os
 import threading
 from dataclasses import dataclass
 from typing import TypeVar
+from urllib.parse import quote
 
 from redis.client import Redis
 from redis.cluster import RedisCluster
@@ -30,7 +31,7 @@ class RedisTimeseries:
     def __init__(self) -> None:
         logger.info("redis producer init")
         redis_cluster = os.environ.get("REDIS_CLUSTER", "false")
-        username = os.environ.get("REDIS_USERNAME", "")  # empty means Redis' default user
+        username = quote(os.environ.get("REDIS_USERNAME", ""), safe="")  # empty means Redis' default user
         password = os.environ.get("REDIS_PASSWORD", "")
         host = os.environ.get("REDIS_HOST", "localhost")
         port = os.environ.get("REDIS_PORT", "6379")
