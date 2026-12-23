@@ -15,11 +15,6 @@ This project uses two-component release tags (`v1.5`) and three-component packag
 - `REDIS_USERNAME` signs in to Redis as that ACL user. Unset, the password authenticates as the default user, as
   before.
 
-### Changed
-
-- User name and password are percent-encoded in the connection URL, so `REDIS_PASSWORD` must hold the password as it is.
-  If you percent-encoded it yourself to get a special character through, undo that when upgrading.
-
 ### Fixed
 
 - `Timeseries.redis_timeseries_producer` and `TimeseriesQuery.redis_timeseries` now resolve the

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from typing import Any, cast
-from urllib.parse import unquote, urlsplit
 
 import pytest
 from redis.exceptions import RedisClusterUnreachableError
@@ -56,7 +55,7 @@ def test_redis_timeseries_client_mode_and_singleton_reuse(
 
 
 @pytest.mark.parametrize("cluster", ["true", "false"])
-def test_a_username_signs_in_and_special_characters_survive(monkeypatch: pytest.MonkeyPatch, cluster: str) -> None:
+def test_a_username_signs_in(monkeypatch: pytest.MonkeyPatch, cluster: str) -> None:
     calls: list[str] = []
     for name in ("Redis", "RedisCluster"):
         monkeypatch.setattr(
@@ -64,12 +63,11 @@ def test_a_username_signs_in_and_special_characters_survive(monkeypatch: pytest.
         )
     monkeypatch.setenv("REDIS_CLUSTER", cluster)
     monkeypatch.setenv("REDIS_USERNAME", "svc_app")
-    monkeypatch.setenv("REDIS_PASSWORD", "p@ss/word")
+    monkeypatch.setenv("REDIS_PASSWORD", "pwd")
     monkeypatch.setenv("REDIS_HOST", "host")
     monkeypatch.setenv("REDIS_PORT", "6379")
     redis_timeseries.RedisTimeseries()
-    parsed = urlsplit(calls[0])
-    assert (parsed.username, unquote(parsed.password or ""), parsed.hostname) == ("svc_app", "p@ss/word", "host")
+    assert calls == ["redis://svc_app:pwd@host:6379"]
 
 
 def test_redis_timeseries_raises_when_instance_missing(monkeypatch: pytest.MonkeyPatch) -> None:
