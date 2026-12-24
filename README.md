@@ -4,7 +4,7 @@ Python SDK for data-service processing: input evaluation, subscription consumpti
 
 ## Install
 ```bash
-pip install data-service-sdk
+pip install "data-service-sdk @ git+https://github.com/NETIX-AI-OSS/data-service-sdk.git@v1.9"
 ```
 
 ## Import
@@ -13,14 +13,14 @@ from data_service_sdk.handlers.output.manager import OutputManager
 from data_service_sdk.worker.deployment.deployment_handler import WorkerHandler
 ```
 
-`data_service_sdk.*` is the public import namespace for `1.6.0`. The existing `framework.*` namespace remains available as a compatibility layer for current integrations.
+`data_service_sdk.*` is the public import namespace. The existing `framework.*` namespace remains available as a compatibility layer for current integrations.
 
 ## Development
 ```bash
 uv sync
 uv run pytest
 uv run mypy --config-file mypy.ini framework tests
-uv run black framework tests
+uv run ruff format framework tests
 ```
 
 ## Documentation

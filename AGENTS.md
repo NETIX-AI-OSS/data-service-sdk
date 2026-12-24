@@ -9,7 +9,7 @@
 - Subscription handlers: `framework/handlers/subscription/`
   - `factory.py`, `manager.py`, `type.py`
 - Shared handler utilities: `framework/handlers/utils/`
-  - `db_handler.py`, `kafka_handler.py`, `mqtt_handler.py`
+  - `db_handler.py`, `kafka_handler.py`, `mqtt_client.py`, `mqtt_handler.py`
 - Shared utilities: `framework/utils/`
   - `expression.py`, `redis_timeseries.py`, `timeseries.py`, `timeseries_manager.py`
 - Worker modules: `framework/worker/`
@@ -17,6 +17,17 @@
 - Type contracts: `framework/types.py`
 - Tests: `tests/` (mirrors module behavior and protocol coverage)
 - Tooling files: `pyproject.toml`, `uv.lock`, `mypy.ini`, `pytest.ini`
+
+## Delivery workflow
+
+- Read `REVIEWER.md` before changing anything: it holds the rules a reviewer applies here.
+- Every pull request body has three sections: Summary (what changed and why), Evidence (output
+  from running something, not reasoning) and Merge danger (can it be undone by reverting, and
+  who is affected if it is wrong).
+- This repository is public. Put no customer name, host name, internal repository name or
+  internal reasoning in code, commits, issues or pull requests.
+- Automated agents never merge, enable auto-merge, push to the default branch or create
+  release tags.
 
 ## Documentation Source of Truth
 - Use `docs/` for all project documentation.
@@ -29,11 +40,12 @@
 - Runtime-only dependencies: `uv sync --no-dev`
 - Run tests: `uv run pytest`
 - Type check: `uv run mypy --config-file mypy.ini framework tests`
-- Format: `uv run black framework tests`
+- Lint: `uv run ruff check framework tests`
+- Format: `uv run ruff format framework tests`
 
 ## Coding Style and Naming
 - Python `>=3.14`
-- Black line length: `120`
+- Ruff line length: `120`
 - Naming:
   - modules/functions/variables: `snake_case`
   - classes: `CamelCase`

@@ -22,7 +22,7 @@ uv run pytest
 uv run mypy --config-file mypy.ini framework tests
 
 # Format
-uv run black framework tests
+uv run ruff format framework tests
 ```
 
 ## Known Constraints and Edge Cases
