@@ -17,7 +17,10 @@ from data_service_sdk.worker.deployment.deployment_handler import WorkerHandler
 # image, command, namespace, type(image/command/namespace)
 
 full_config = WorkerHandler.build_full_config(worker)
-WorkerHandler.deploy(worker, worker_base_name="worker", update=False, organization_id=1)
+WorkerHandler.deploy(
+    worker,
+    WorkerHandler.DeployOptions(worker_base_name="worker", update=False, organization_id=1),
+)
 ```
 
 Resulting full config shape includes:

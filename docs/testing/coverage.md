@@ -20,7 +20,7 @@ uv run pytest tests/test_protocol_coverage.py
 
 ## Known Constraints and Edge Cases
 - Tests rely heavily on monkeypatch/mocks for Kafka, MQTT, Redis, Kubernetes, and SQLAlchemy behavior.
-- Runtime integrations are validated at unit-contract level, not end-to-end infra level.
+- Runtime integrations are validated at unit-contract level, not end-to-end infra level. `tests/test_mqtt_publisher_integration.py` runs real Paho against a loopback MQTT peer.
 
 ## Module-to-Test Mapping
 - `framework.handlers.input.*`
@@ -37,12 +37,17 @@ uv run pytest tests/test_protocol_coverage.py
   - `tests/test_kafka_handler.py`
 - `framework.handlers.utils.mqtt_handler`
   - `tests/test_mqtt_handler.py`
+  - `tests/test_mqtt_handler_retry.py`
+- `framework.handlers.utils.mqtt_client`
+  - `tests/test_mqtt_client.py`
+  - `tests/test_mqtt_publisher_integration.py`
 - `framework.utils.timeseries*`
   - `tests/test_timeseries.py`
   - `tests/test_timeseries_manager.py`
   - `tests/test_redis_timeseries.py`
 - `framework.worker.*`
   - `tests/test_worker_utils.py`
+  - `tests/test_worker_handler_kubernetes.py`
 - Protocol method/body coverage
   - `tests/test_protocol_coverage.py`
 

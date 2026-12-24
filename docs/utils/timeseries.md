@@ -33,7 +33,7 @@ last = query.query_last(ts_id=1, count=1)
 ## Known Constraints and Edge Cases
 - `RedisTimeseries` is a singleton wrapper resolved from environment (`REDIS_CLUSTER`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, optional `REDIS_USERNAME`).
 - `Timeseries` creation ignores duplicate-create errors via logged `ResponseError`.
-- Retention defaults to `TS_AGGREGATION_INTERVAL_SECS * 1000` when not provided.
+- Retention defaults to `REDIS_TS_RETENTION_MS` (three hours when unset) when not provided.
 - `TimeseriesManger` class name is intentionally misspelled in source and should be referenced exactly.
 
 ## Related Links

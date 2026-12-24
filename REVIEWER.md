@@ -5,7 +5,7 @@ Public (AGPL) Python 3.14 library, `uv`-managed, that data-service workers and s
 services import: Kafka and MQTT consumers and producers, output controllers (Kafka, TSDB, HTTP,
 MQTT), expression and state-machine input evaluation, Redis TimeSeries state, and Kubernetes
 worker deployment through k8s-utils-py. Services install it from a git tag
-(`data-service-sdk @ git+...@v1.8`), so a bug here lands in every worker on the next pin bump:
+(`data-service-sdk @ git+...@v1.10`), so a bug here lands in every worker on the next pin bump:
 silent consumers, unbounded Redis keys, plaintext credentials or a worker deployed without its
 organisation.
 
@@ -26,13 +26,13 @@ organisation.
 - INV-6 Every Redis TimeSeries write carries retention: `Timeseries.__init__` creates with `retention_msecs` (default `REDIS_TS_RETENTION_MS`, three hours) and `publish` passes `retention_msecs` on `TS.ADD`. Why: auto-created keys got retention 0 and grew forever (#6). Check: any new `.ts().add(` or `.ts().create(` call in the diff passes `retention_msecs`.
 - INV-7 `RedisTimeseries` stays a process singleton built from `REDIS_*` env, keeps socket timeouts, and keeps `_DYNAMIC_STARTUP_NODES = False` for cluster mode. Why: dynamic startup nodes stranded cluster clients on stale pod addresses and wedged workers (#7). Check: `git diff <base> -- framework/utils/redis_timeseries.py`.
 - INV-8 Worker deployment keeps its contract: ConfigMap `<base>-<id>-config` with key `config.json` mounted at `/etc/config/` (read by `ConfigHandler.get_config`), `ORGANIZATION_ID` set from `DeployOptions.organization_id` (read by `BaseWorker.organization_id`), and deletes treat a 404 as done. Why: a worker deployed without its `ORGANIZATION_ID` runs with organisation `0`, so its data is attributed to no tenant. Check: `rg -n "ORGANIZATION_ID|config.json|/etc/config" framework`; a new deploy path passes `organization_id`.
-- INV-9 k8s-utils-py stays pinned to a tag that works with the locked kubernetes client (`v1.2` for kubernetes 37); bumping either moves both and keeps `tests/test_worker_handler_kubernetes.py` green. Why: v1.0 failed with `spec Field required` on kubernetes 37 (#24). Check: `rg -n "k8s-utils-py|kubernetes" pyproject.toml`.
+- INV-9 k8s-utils-py stays pinned to a tag that works with the locked kubernetes client (`v1.3` for kubernetes 37); bumping either moves both and keeps `tests/test_worker_handler_kubernetes.py` green. Why: v1.0 failed with `spec Field required` on kubernetes 37 (#24). Check: `rg -n "k8s-utils-py|kubernetes" pyproject.toml`.
 - INV-10 Expressions are evaluated only through the fixed operator table in `Expression.operations`; never `eval`, `exec` or a dynamic import on config values. Why: the equation comes from tenant-edited worker config. Check: `rg -n "\beval\(|\bexec\(|__import__" framework` prints nothing.
 - INV-11 A release moves `version` in `pyproject.toml`, `__version__` in `data_service_sdk/__init__.py`, `uv.lock` and a dated `CHANGELOG.md` section together, tagged `vX.Y` (two components). Fixes land under `## Unreleased` first. Why: consumers pin the tag and read the changelog to bump. Check: `git diff <base> -- pyproject.toml data_service_sdk/__init__.py CHANGELOG.md`.
 
 ## Quality checks
 - Q-1 Coverage stays at 100% with branch coverage (`pytest.ini`). New code needs tests; `# pragma: no cover` only on live-database or live-cluster paths, as in `framework/handlers/utils/db_handler.py`.
-- Q-2 Unit tests mock Kafka, MQTT, Redis, Postgres and Kubernetes; no test opens a real socket.
+- Q-2 Unit tests mock Kafka, MQTT, Redis, Postgres and Kubernetes; no test connects beyond loopback (`tests/test_mqtt_publisher_integration.py`).
 - Q-3 Use module loggers with `%s` arguments, never `print`; do not log passwords or full config dicts that hold credentials.
 - Q-4 New handler contracts are typed in `framework/types.py` and exported unchanged through the alias map.
 - Q-5 One-line `#` comments; no new module-local readme under `framework/`; docs go under `docs/`.
@@ -57,5 +57,4 @@ organisation.
 - `except AttributeError, TypeError, json.JSONDecodeError:` without parentheses: valid on Python 3.14.
 - Commented-out code in `state_handler.py` and the factories, and `WorkerOffsetHandler.get_offset` returning now: legacy behaviour consumers depend on.
 - `ConfigHandler.get_example_config` path: used only by consumer images.
-- `AGENTS.md` mentions black; CI uses ruff format.
 - `uv.lock` churn from Dependabot.
