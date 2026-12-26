@@ -55,7 +55,7 @@ def test_offline_packet_reaches_broker_after_initial_connection_failure() -> Non
                         # Stop must disconnect, rather than republish an already
                         # accepted packet after receiving its acknowledgement.
                         assert _read_packet(stream) == (0xE0, b"")
-            except Exception as error:  # pylint: disable=broad-exception-caught
+            except Exception as error:
                 errors.append(error)
 
         worker = threading.Thread(target=broker, daemon=True)

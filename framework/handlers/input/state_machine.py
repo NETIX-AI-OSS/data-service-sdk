@@ -72,6 +72,6 @@ class StateMachineInputController:
                 self.result = (getattr(self, transition))(transition, variable_value_mapping)
                 if self.result:
                     return self.result
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 logger.error(str(exc))
         return False

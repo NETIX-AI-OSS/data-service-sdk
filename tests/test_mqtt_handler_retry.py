@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# pylint: disable=protected-access
 from collections.abc import Callable
 from typing import Any, cast
 

@@ -55,7 +55,7 @@ class MqttHandler:
     __auth: dict[str, str] | None = None
     __consumer_state: _MqttConsumerState | None = None
 
-    def init_consumer(  # pylint: disable=too-many-arguments
+    def init_consumer(
         self,
         topic: str,
         host: str,
@@ -403,7 +403,7 @@ class MqttHandler:
                 tls=None,  # You can configure TLS/SSL here if needed
                 client_id="",  # Client ID (leave empty for automatic generation)
             )
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:
             logger.error("Error : %s", error)
 
     def flush(self) -> None:

@@ -107,7 +107,7 @@ class WorkerHandler:
         if opts.env_from:
             deploy.add_env_from(opts.env_from)
 
-        logger.info(f"Deploying {worker_name}")  # pylint: disable=logging-fstring-interpolation
+        logger.info(f"Deploying {worker_name}")
         if opts.update:
             deploy.update(
                 image=worker.image,

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# pylint: disable=too-many-arguments,too-many-positional-arguments
 import importlib.util
 from typing import Any
 

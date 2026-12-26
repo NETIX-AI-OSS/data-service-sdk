@@ -166,7 +166,7 @@ class KafkaHandler:
         metadata["payload_format"] = payload_format
         return {"data": data, "metadata": metadata, "error": parse_error}
 
-    def init_consumer(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def init_consumer(
         self,
         topic: str,
         kafka_bootstrap_servers: str,
