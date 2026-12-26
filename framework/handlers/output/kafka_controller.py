@@ -21,7 +21,7 @@ class KafkaOutputController:
     def produce(self, msg: Mapping[str, Any]) -> None:
         try:
             self.kafka_handler.produce(key=str(msg["id"]), value=msg)
-        except Exception as error:
+        except Exception as error:  # pylint: disable=broad-exception-caught
             logger.error("Error : %s", error)
 
     def batch_produce(self, msgs: list[Mapping[str, Any]]) -> None:
@@ -29,7 +29,7 @@ class KafkaOutputController:
             for msg in msgs:
                 self.kafka_handler.produce(key=str(msg["id"]), value=msg)
             self.flush()
-        except Exception as error:
+        except Exception as error:  # pylint: disable=broad-exception-caught
             logger.error("Error : %s", error)
 
     def flush(self) -> None:

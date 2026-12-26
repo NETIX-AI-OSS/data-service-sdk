@@ -37,7 +37,7 @@ class TsdbOutputController:
     def produce(self, msg: Mapping[str, Any]) -> None:
         try:
             self.data_handler.insert_tsdb([msg])
-        except Exception as error:
+        except Exception as error:  # pylint: disable=broad-exception-caught
             logger.error("Error : %s", error)
             # retry
             self.set_table(self.config)
@@ -45,5 +45,5 @@ class TsdbOutputController:
     def batch_produce(self, msgs: Sequence[Mapping[str, Any]]) -> None:
         try:
             self.data_handler.insert_tsdb(msgs)
-        except Exception as error:
+        except Exception as error:  # pylint: disable=broad-exception-caught
             logger.error("Error : %s", error)

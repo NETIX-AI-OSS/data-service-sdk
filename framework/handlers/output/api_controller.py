@@ -21,12 +21,12 @@ class ApiOutputController:
         try:
             response = requests.post(self.url, json=msg, timeout=self.timeout)
             logger.debug(response)
-        except Exception as error:
+        except Exception as error:  # pylint: disable=broad-exception-caught
             logger.error("Error : %s", error)
 
     def batch_produce(self, msgs: Sequence[Any]) -> None:
         try:
             response = requests.post(self.url_batch, json=msgs, timeout=self.timeout)
             logger.debug(response)
-        except Exception as error:
+        except Exception as error:  # pylint: disable=broad-exception-caught
             logger.error("Error : %s", error)

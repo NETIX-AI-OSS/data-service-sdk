@@ -250,5 +250,5 @@ def test_worker_handler_delete_config_retry_and_error_handling(
 def test_worker_handler_is_not_found_error_handles_invalid_body(body: str | None) -> None:
     error = ApiException(status=500)
     error.body = body
-    is_not_found = deployment_handler.WorkerHandler._is_not_found_error
+    is_not_found = deployment_handler.WorkerHandler._is_not_found_error  # pylint: disable=protected-access
     assert is_not_found(error) is False

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+# pylint: disable=protected-access
 from pathlib import Path
 from typing import Any, cast
 
