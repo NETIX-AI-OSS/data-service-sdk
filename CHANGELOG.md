@@ -10,20 +10,28 @@ This project uses two-component release tags (`v1.5`) and three-component packag
 
 ## Unreleased
 
+### Added
+
+- `DataHandler.close()` closes the session and disposes the engine that `set_table` created.
+
 ### Changed
 
 - `DataHandler.insert_tsdb` and `insert_tsdb_linear` now raise errors that persist, where before the call
-  never returned. Callers must handle the exception. `TsdbOutputController` already does: it logs the error and drops
-  those rows.
+  never returned. Callers must handle the exception. `TsdbOutputController` logs the error and drops those rows;
+  `produce` then reopens its handler and, as before, raises if that fails.
 - Rows the database rejects as invalid (`DataError`) are skipped with a warning, like rows it reports as unsupported.
   The other rows in the batch are still inserted.
 
 ### Fixed
 
 - `DataHandler` inserts no longer retry forever. Connection errors (`OperationalError`, `InterfaceError`) are tried up to
-  3 times in total; any other error, or a failed reconnect, is raised at once.
+  3 times in total, and a failed reconnect is raised at once, whatever its class. Rows the database rejects
+  (`IntegrityError`, `DataError`, `NotSupportedError`) are not raised: a rejected batch is inserted row by row, and a
+  rejected row is skipped with a warning. Any other error is raised at once.
 - `DataHandler` disposes the engine it created when it reconnects, instead of leaving its connections open. An engine
   supplied by the caller is left alone.
+- `TsdbOutputController` closes the handler it replaces after a failed `produce`, and keeps the old one if the new one
+  cannot connect.
 
 ### Security
 

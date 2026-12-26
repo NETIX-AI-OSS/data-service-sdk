@@ -26,10 +26,13 @@ class TsdbOutputController:
         self.set_table(self.config)
 
     def set_table(self, config: TsdbOutputConfig) -> None:
-        self.data_handler = DataHandler(
-            config["user"], config["password"], config["host"], config["port"], config["db"]
-        )  # db data handler
-        self.data_handler.set_table(config["table_name"])
+        data_handler = DataHandler(config["user"], config["password"], config["host"], config["port"], config["db"])
+        data_handler.set_table(config["table_name"])
+        # Swap only once the new handler works; there is no previous one on the first call.
+        previous: DataHandler | None = getattr(self, "data_handler", None)
+        self.data_handler = data_handler
+        if previous is not None:
+            previous.close()
 
     def produce(self, msg: Mapping[str, Any]) -> None:
         try:

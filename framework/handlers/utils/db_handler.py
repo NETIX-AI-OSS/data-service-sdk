@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 # Total tries for one insert when the database connection fails.
 MAX_INSERT_ATTEMPTS = 3
 
+# The database refused the rows themselves; the connection is fine.
+type RowRejection = IntegrityError | DataError | NotSupportedError
+
 
 class TableHandler:  # pragma: no cover
     db_string: str
@@ -84,25 +87,34 @@ class DataHandler:
         self.table_name = table_name
         engine = create_engine(self.db_string)
         meta = MetaData()
-        meta.reflect(bind=engine)
-        self.table = meta.tables[table_name]
+        try:
+            meta.reflect(bind=engine)
+            self.table = meta.tables[table_name]
+        except Exception:
+            engine.dispose()
+            raise
         session = sessionmaker(bind=engine)
         self.session = session()
         self._engine = engine
         self.column_list = self.__get_column_names()
         logger.info("Set Table: %s", table_name)
 
-    def _reset_session(self) -> None:
+    def close(self) -> None:
+        """Close the session and dispose the engine set_table created; a caller-supplied engine is left alone."""
         if self.session is not None:
             self.session.close()
         if self._engine is not None:
             self._engine.dispose()
+
+    def _reset_session(self) -> None:
+        self.close()
         sleep(1)
         if self.table_name is None:
             raise RuntimeError("Table name not initialized")
         self.set_table(self.table_name)
 
-    def _insert(self, rows: dict[str, Any] | list[dict[str, Any]]) -> None:
+    def _insert(self, rows: dict[str, Any] | list[dict[str, Any]]) -> RowRejection | None:
+        # A rejection is returned, not raised, so callers cannot mistake a failed reconnect for one.
         attempt = 1
         while True:
             # Read again on every attempt: a reset replaces both.
@@ -114,7 +126,10 @@ class DataHandler:
                 else:
                     self.session.execute(self.table.insert().values(rows))
                 self.session.commit()
-                return
+                return None
+            except (IntegrityError, DataError, NotSupportedError) as exc:
+                self.session.rollback()
+                return exc
             except OperationalError, InterfaceError:
                 self.session.rollback()
                 if attempt >= MAX_INSERT_ATTEMPTS:
@@ -131,11 +146,11 @@ class DataHandler:
             return
         logger.debug(msgs)
         rows = [self.__serialize_row(m) for m in msgs]
-        try:
-            self._insert(rows)
+        rejection = self._insert(rows)
+        if rejection is None:
             logger.debug("Inserted %d msgs", len(rows))
-        except (IntegrityError, DataError, NotSupportedError) as exc:
-            logger.warning("Bulk insert rejected, retrying individually: %s", str(exc))
+        else:
+            logger.warning("Bulk insert rejected, retrying individually: %s", str(rejection))
             self.insert_tsdb_linear(msgs)
 
     def insert_tsdb_linear(self, msgs: Mapping[str, Any] | Sequence[Mapping[str, Any]]) -> None:
@@ -147,13 +162,13 @@ class DataHandler:
             iterable = msgs
         logger.debug(iterable)
         for msg in iterable:
-            try:
-                self._insert(self.__serialize_row(msg))
+            rejection = self._insert(self.__serialize_row(msg))
+            if rejection is None:
                 logger.debug("Inserted msg")
-            except (DataError, NotSupportedError) as exc:
-                logger.warning("Bad payload : %s - %s", msg, str(exc))
-            except IntegrityError:
+            elif isinstance(rejection, IntegrityError):
                 logger.warning("Duplicate payload : %s", msg)
+            else:
+                logger.warning("Bad payload : %s - %s", msg, str(rejection))
 
     def query_table(self, query: str) -> list[Any]:  # pragma: no cover
         if self.session is None:

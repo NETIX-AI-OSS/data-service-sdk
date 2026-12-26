@@ -52,13 +52,17 @@ class DummyTableHandler:
 class DummyDataHandler:
     created = 0
     fail_insert = False
+    fail_set_table = False
 
     def __init__(self, *_args: Any) -> None:
         DummyDataHandler.created += 1
+        self.closed = False
         self.tables_set: list[str] = []
         self.inserted: list[Any] = []
 
     def set_table(self, table_name: str) -> None:
+        if self.fail_set_table:
+            raise RuntimeError("cannot connect")
         self.tables_set.append(table_name)
 
     def insert_tsdb(self, msgs: Any) -> None:
@@ -66,11 +70,15 @@ class DummyDataHandler:
             raise RuntimeError("db down")
         self.inserted.append(msgs)
 
+    def close(self) -> None:
+        self.closed = True
+
 
 def _setup_tsdb(monkeypatch: pytest.MonkeyPatch, *, fail_insert: bool = False) -> tsdb_controller.TsdbOutputController:
     DummyTableHandler.calls = []
     DummyDataHandler.created = 0
     DummyDataHandler.fail_insert = fail_insert
+    DummyDataHandler.fail_set_table = False
     monkeypatch.setattr(tsdb_controller, "TableHandler", DummyTableHandler)
     monkeypatch.setattr(tsdb_controller, "DataHandler", DummyDataHandler)
     return tsdb_controller.TsdbOutputController(TSDB_CONFIG)
@@ -173,3 +181,28 @@ def test_tsdb_output_controller_reinitializes_on_produce_error_only(
         assert DummyDataHandler.created == 2
 
     assert caplog.text.count("db down") == 2
+
+
+def test_tsdb_output_controller_closes_the_handler_it_replaces(monkeypatch: pytest.MonkeyPatch) -> None:
+    controller = _setup_tsdb(monkeypatch, fail_insert=True)
+    first: Any = controller.data_handler
+
+    controller.produce({"id": 1})
+
+    assert controller.data_handler is not first
+    assert first.closed
+    assert not cast(DummyDataHandler, controller.data_handler).closed
+
+
+def test_tsdb_output_controller_keeps_its_handler_when_the_new_one_cannot_connect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    controller = _setup_tsdb(monkeypatch, fail_insert=True)
+    first: Any = controller.data_handler
+    monkeypatch.setattr(DummyDataHandler, "fail_set_table", True)
+
+    with pytest.raises(RuntimeError, match="cannot connect"):
+        controller.produce({"id": 1})
+
+    assert controller.data_handler is first
+    assert not first.closed

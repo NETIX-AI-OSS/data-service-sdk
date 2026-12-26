@@ -233,6 +233,45 @@ def test_insert_methods_raise_other_errors_without_a_reset(
     assert session.commit_calls == 0
 
 
+@pytest.mark.parametrize("method", ["insert_tsdb", "insert_tsdb_linear"])
+@pytest.mark.parametrize("error_type", [IntegrityError, DataError, NotSupportedError])
+def test_insert_methods_raise_a_failed_reconnect_of_any_error_class(
+    monkeypatch: pytest.MonkeyPatch, method: str, error_type: type[Exception]
+) -> None:
+    session = RecordingSession(behaviors=[connection_error()])
+    handler = build_handler(session)
+    reconnect_error = error_type("", {}, Exception("reconnect failed"))
+
+    def fail_reset() -> None:
+        raise reconnect_error
+
+    monkeypatch.setattr(handler, "_reset_session", fail_reset)
+
+    with pytest.raises(error_type) as raised:
+        getattr(handler, method)([{"a": 1, "b": 2}])
+
+    assert raised.value is reconnect_error
+    assert not session.executed
+
+
+def test_set_table_disposes_its_engine_when_the_table_cannot_be_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = sqlalchemy.create_engine("sqlite://")
+    disposed: list[None] = []
+    monkeypatch.setattr(engine, "dispose", lambda: disposed.append(None))
+    monkeypatch.setattr(db_handler, "create_engine", lambda _url: engine)
+    handler = DataHandler("u", "p", "h", "5432", "db")
+
+    with pytest.raises(KeyError):
+        handler.set_table("missing")
+
+    assert len(disposed) == 1
+    assert handler.session is None
+
+
+def test_close_without_a_session_does_nothing() -> None:
+    DataHandler("u", "p", "h", "5432", "db").close()
+
+
 def test_reset_session_disposes_the_engine_set_table_created(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     events: list[str] = []
     monkeypatch.setattr(db_handler, "sleep", lambda _seconds: None)
@@ -267,8 +306,7 @@ def test_reset_session_disposes_the_engine_set_table_created(monkeypatch: pytest
     assert handler.session.get_bind() is not old_engine
     handler.insert_tsdb([{"a": 1, "b": 2}])
     assert handler.query_table("SELECT a, b FROM tbl") == [(1, 2)]
-    handler.session.close()
-    handler._engine.dispose()
+    handler.close()
 
 
 def test_reset_session_leaves_an_engine_it_does_not_own(monkeypatch: pytest.MonkeyPatch) -> None:
