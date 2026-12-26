@@ -19,9 +19,3 @@ result_cmp = Expression.evaluate(["temperature", "limit", ">"], {"temperature": 
 - Tokens not in `operations` are treated as variable names and must exist in the mapping.
 - Invalid postfix equations can raise stack/index errors (for example missing operands).
 - Result type depends on operator and operand types (`int`, `float`, `bool`).
-
-## Related Links
-- [Input Handlers](../handlers/input.md)
-- [State Machine Examples](../handlers/state-machine-examples.md)
-- [Typed Contracts](../reference/types.md)
-- [Documentation Index](../index.md)

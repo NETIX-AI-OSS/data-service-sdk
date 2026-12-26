@@ -35,9 +35,3 @@ last = query.query_last(ts_id=1, count=1)
 - `Timeseries` creation ignores duplicate-create errors via logged `ResponseError`.
 - Retention defaults to `REDIS_TS_RETENTION_MS` (three hours when unset) when not provided.
 - `TimeseriesManger` class name is intentionally misspelled in source and should be referenced exactly.
-
-## Related Links
-- [Expression Utility](expression.md)
-- [Worker State and Offset](../worker/state-and-offset.md)
-- [Coverage Map](../testing/coverage.md)
-- [Documentation Index](../index.md)

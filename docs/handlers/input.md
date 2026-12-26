@@ -50,9 +50,3 @@ outcome = controller.process({"temp": 90, "limit": 80})
 - `process()` returns `False` when no transition condition succeeds.
 - Transition evaluation uses postfix token evaluation from `data_service_sdk.utils.expression.Expression`.
 - Invalid/missing transition methods are caught and logged as errors.
-
-## Related Links
-- [State Machine Examples](state-machine-examples.md)
-- [Expression Utility](../utils/expression.md)
-- [Typed Contracts](../reference/types.md)
-- [Documentation Index](../index.md)

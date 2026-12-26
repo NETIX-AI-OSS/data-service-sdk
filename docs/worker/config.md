@@ -22,9 +22,3 @@ Runtime paths used by the implementation:
 ## Known Constraints and Edge Cases
 - Both methods expect valid JSON content; malformed JSON raises decode errors.
 - Example path is environment-specific and may not exist in all local setups.
-
-## Related Links
-- [Worker Deployment](deployment.md)
-- [Getting Started Overview](../getting-started/overview.md)
-- [Coverage Map](../testing/coverage.md)
-- [Documentation Index](../index.md)

@@ -26,9 +26,3 @@ offset_handler.set_offset("worker-12", offset)
 - State keys are stored as `<worker_id>/<state>` timeseries IDs.
 - `get_state` returns `default` if no data points exist.
 - Current `get_offset` returns current epoch milliseconds and does not enforce retention-based rewind logic (legacy logic is commented out).
-
-## Related Links
-- [Timeseries Utilities](../utils/timeseries.md)
-- [Worker Deployment](deployment.md)
-- [Coverage Map](../testing/coverage.md)
-- [Documentation Index](../index.md)
