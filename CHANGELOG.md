@@ -21,7 +21,7 @@ This project uses two-component release tags (`v1.5`) and three-component packag
 ### Fixed
 
 - `DataHandler` inserts no longer retry forever. Connection errors (`OperationalError`, `InterfaceError`) are tried up to
-  3 times in total; any other error is raised at once.
+  3 times in total; any other error, or a failed reconnect, is raised at once.
 - `DataHandler` disposes the engine it created when it reconnects, instead of leaving its connections open. An engine
   supplied by the caller is left alone.
 

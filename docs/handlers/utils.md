@@ -101,8 +101,8 @@ consumer stays active. Call `close_consumer()` to stop it explicitly.
 - DB `insert_tsdb` falls back to row-by-row inserts when the database rejects the batch (`IntegrityError`, `DataError`,
   `NotSupportedError`). Rows it still rejects are skipped with a warning; the other rows are inserted.
 - DB inserts try up to 3 times on connection errors (`OperationalError`, `InterfaceError`), opening a new session between
-  tries, then raise the last error. Every other error, such as a missing column or permission, is raised at once. Handle
-  the exception in the caller.
+  tries, then raise the last error. If the new session cannot be opened, that error is raised at once. So is every other
+  error, such as a missing column or permission. Handle the exception in the caller.
 - When a row-by-row insert raises, the rows before the failing one are already committed. Sending the whole batch again
   can store them twice if the table has no unique key.
 - Kafka/MQTT payload parsing attempts JSON first; non-JSON and decode failures are preserved as raw bytes with error metadata.
