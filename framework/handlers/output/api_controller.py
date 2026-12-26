@@ -13,8 +13,6 @@ logger = logging.getLogger(__name__)
 
 class ApiOutputController:
     def __init__(self, config: ApiOutputConfig) -> None:
-        logger.debug("TsdbOutput Controller COnfig")
-        logger.debug(config)
         self.url = config["url"]
         self.url_batch = config["url_batch"]
         self.timeout = config["timeout"]
@@ -23,12 +21,12 @@ class ApiOutputController:
         try:
             response = requests.post(self.url, json=msg, timeout=self.timeout)
             logger.debug(response)
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:
             logger.error("Error : %s", error)
 
     def batch_produce(self, msgs: Sequence[Any]) -> None:
         try:
             response = requests.post(self.url_batch, json=msgs, timeout=self.timeout)
             logger.debug(response)
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:
             logger.error("Error : %s", error)

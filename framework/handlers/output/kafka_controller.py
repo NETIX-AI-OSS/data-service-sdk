@@ -12,8 +12,6 @@ logger = logging.getLogger(__name__)
 
 class KafkaOutputController:
     def __init__(self, config: KafkaOutputConfig) -> None:
-        logger.debug("KafkaOutput Controller Config")
-        logger.debug(config)
         bootstrap_servers = config["bootstrap_servers"]
         topic = config["topic"]
         self.kafka_handler = KafkaHandler()
@@ -23,7 +21,7 @@ class KafkaOutputController:
     def produce(self, msg: Mapping[str, Any]) -> None:
         try:
             self.kafka_handler.produce(key=str(msg["id"]), value=msg)
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:
             logger.error("Error : %s", error)
 
     def batch_produce(self, msgs: list[Mapping[str, Any]]) -> None:
@@ -31,7 +29,7 @@ class KafkaOutputController:
             for msg in msgs:
                 self.kafka_handler.produce(key=str(msg["id"]), value=msg)
             self.flush()
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:
             logger.error("Error : %s", error)
 
     def flush(self) -> None:

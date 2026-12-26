@@ -99,6 +99,19 @@ def test_config_handler_reads_config(monkeypatch: pytest.MonkeyPatch) -> None:
     assert config_handler.ConfigHandler.get_example_config("config.json") == data
 
 
+@pytest.mark.parametrize("method", ["get_config", "get_example_config"])
+def test_config_handler_does_not_log_config_values(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, method: str
+) -> None:
+    data = {"password": "not-a-real-password"}
+    monkeypatch.setattr("builtins.open", lambda *_a, **_kw: io.StringIO(json.dumps(data)))
+
+    with caplog.at_level("DEBUG"):
+        assert getattr(config_handler.ConfigHandler, method)("config.json") == data
+
+    assert "not-a-real-password" not in caplog.text
+
+
 def test_base_worker_config_and_abstract_loop() -> None:
     class DemoWorker(base_worker.BaseWorker):
         def loop(self) -> None:
@@ -237,5 +250,5 @@ def test_worker_handler_delete_config_retry_and_error_handling(
 def test_worker_handler_is_not_found_error_handles_invalid_body(body: str | None) -> None:
     error = ApiException(status=500)
     error.body = body
-    is_not_found = deployment_handler.WorkerHandler._is_not_found_error  # pylint: disable=protected-access
+    is_not_found = deployment_handler.WorkerHandler._is_not_found_error
     assert is_not_found(error) is False

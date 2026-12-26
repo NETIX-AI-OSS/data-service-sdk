@@ -12,8 +12,6 @@ logger = logging.getLogger(__name__)
 
 class TsdbOutputController:
     def __init__(self, config: TsdbOutputConfig) -> None:
-        logger.debug("TsdbOutput Controller COnfig")
-        logger.debug(config)
         self.config = config
 
         table_handler = TableHandler(config["user"], config["password"], config["host"], config["port"], config["db"])
@@ -36,7 +34,7 @@ class TsdbOutputController:
     def produce(self, msg: Mapping[str, Any]) -> None:
         try:
             self.data_handler.insert_tsdb([msg])
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:
             logger.error("Error : %s", error)
             # retry
             self.set_table(self.config)
@@ -44,5 +42,5 @@ class TsdbOutputController:
     def batch_produce(self, msgs: Sequence[Mapping[str, Any]]) -> None:
         try:
             self.data_handler.insert_tsdb(msgs)
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:
             logger.error("Error : %s", error)

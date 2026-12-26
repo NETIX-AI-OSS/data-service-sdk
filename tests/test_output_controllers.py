@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# pylint: disable=no-member
 from typing import Any, cast
 
 import pytest
