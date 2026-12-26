@@ -204,5 +204,5 @@ def test_tsdb_output_controller_keeps_its_handler_when_the_new_one_cannot_connec
     with pytest.raises(RuntimeError, match="cannot connect"):
         controller.produce({"id": 1})
 
-    assert controller.data_handler is first
     assert not first.closed
+    assert controller.data_handler is first

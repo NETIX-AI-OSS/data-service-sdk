@@ -266,6 +266,8 @@ def test_set_table_disposes_its_engine_when_the_table_cannot_be_read(monkeypatch
 
     assert len(disposed) == 1
     assert handler.session is None
+    monkeypatch.undo()
+    engine.dispose()
 
 
 def test_close_without_a_session_does_nothing() -> None:
