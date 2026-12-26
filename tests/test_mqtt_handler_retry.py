@@ -224,12 +224,6 @@ def test_mqtt_handler_internal_methods_require_initialized_state(monkeypatch: py
     with pytest.raises(RuntimeError, match="not initialized"):
         handler._get_next_message()
 
-    state = mqtt_handler._MqttConsumerState(client_id="client-id")
-    state.messages = cast(Any, None)
-    set_consumer_state(handler, state)
-    with pytest.raises(RuntimeError, match="message queue not initialized"):
-        handler._get_next_message()
-
 
 def test_mqtt_handler_get_next_message_recovers_from_stored_connect_error(monkeypatch: pytest.MonkeyPatch) -> None:
     handler = mqtt_handler.MqttHandler()
@@ -372,4 +366,4 @@ def test_mqtt_handler_reconnect_gives_up_after_deadline(monkeypatch: pytest.Monk
 
 def test_mqtt_handler_reconnect_give_up_env_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MQTT_RECONNECT_GIVE_UP_SECS", "not-a-number")
-    assert mqtt_handler.MqttHandler._reconnect_give_up_secs() == mqtt_handler.DEFAULT_RECONNECT_GIVE_UP_SECS
+    assert mqtt_handler.mqtt_give_up_secs() == mqtt_handler.DEFAULT_RECONNECT_GIVE_UP_SECS

@@ -11,13 +11,8 @@ from typing import Any
 
 from kafka import KafkaConsumer, KafkaProducer, TopicPartition
 
-from framework.types import (
-    KafkaConsumedMessage,
-    KafkaConsumeError,
-    KafkaHeaderMetadata,
-    KafkaPacketMetadata,
-    KafkaPayloadFormat,
-)
+from framework.handlers.utils.payload import normalize_payload, parse_payload
+from framework.types import KafkaConsumedMessage, KafkaHeaderMetadata, KafkaPacketMetadata
 
 logger = logging.getLogger(__name__)
 
@@ -64,18 +59,6 @@ class KafkaHandler:
         }
 
     @staticmethod
-    def _normalize_payload(payload: Any) -> bytes:
-        if isinstance(payload, bytes):
-            return payload
-        if isinstance(payload, bytearray):
-            return bytes(payload)
-        if payload is None:
-            return b""
-        if isinstance(payload, str):
-            return payload.encode("utf-8", errors="replace")
-        return str(payload).encode("utf-8", errors="replace")
-
-    @staticmethod
     def _try_decode_utf8(value: bytes | None) -> str | None:
         if value is None:
             return None
@@ -92,7 +75,7 @@ class KafkaHandler:
 
     @staticmethod
     def _extract_key_and_headers(msg_obj: Any) -> tuple[str | None, str | None, list[KafkaHeaderMetadata]]:
-        key_bytes = None if msg_obj.key is None else KafkaHandler._normalize_payload(msg_obj.key)
+        key_bytes = None if msg_obj.key is None else normalize_payload(msg_obj.key)
         key_text = KafkaHandler._try_decode_utf8(key_bytes)
         key_bytes_b64 = KafkaHandler._to_b64(key_bytes)
 
@@ -107,7 +90,7 @@ class KafkaHandler:
                 if header_value is None:
                     raw_header_value = None
                 else:
-                    raw_header_value = KafkaHandler._normalize_payload(header_value)
+                    raw_header_value = normalize_payload(header_value)
                 headers.append(
                     {
                         "key": str(header_key),
@@ -117,23 +100,6 @@ class KafkaHandler:
                 )
 
         return key_text, key_bytes_b64, headers
-
-    @staticmethod
-    def _parse_payload(payload: bytes) -> tuple[Any | bytes | None, KafkaConsumeError | None, KafkaPayloadFormat]:
-        try:
-            return json.loads(payload), None, "json"
-        except UnicodeDecodeError as error:
-            return (
-                payload,
-                {"type": "unicode_decode_error", "message": str(error)},
-                "raw_bytes",
-            )
-        except json.JSONDecodeError as error:
-            return (
-                payload,
-                {"type": "json_decode_error", "message": str(error)},
-                "raw_bytes",
-            )
 
     @staticmethod
     def _extract_kafka_metadata(
@@ -157,14 +123,23 @@ class KafkaHandler:
         }
 
     def _to_consumed_message(self, msg_obj: Any) -> KafkaConsumedMessage:
-        payload = self._normalize_payload(msg_obj.value if msg_obj.value is not None else b"")
-        data, parse_error, payload_format = self._parse_payload(payload)
+        payload = normalize_payload(msg_obj.value if msg_obj.value is not None else b"")
+        data, parse_error, payload_format = parse_payload(payload)
         subscription_topic = self.__subscription_topic or str(msg_obj.topic or "")
         key_text, key_bytes_b64, headers = self._extract_key_and_headers(msg_obj)
         metadata = self._extract_kafka_metadata(msg_obj, payload, subscription_topic, key_text, key_bytes_b64)
         metadata["headers"] = headers
         metadata["payload_format"] = payload_format
         return {"data": data, "metadata": metadata, "error": parse_error}
+
+    @staticmethod
+    def _log_consumed_message(message: KafkaConsumedMessage) -> None:
+        topic = message["metadata"]["topic"]
+        error = message["error"]
+        if error is None:
+            logger.debug("Kafka message consumed topic=%s", topic)
+        else:
+            logger.warning("Kafka payload parse issue topic=%s error=%s", topic, error["type"])
 
     def init_consumer(
         self,
@@ -207,14 +182,7 @@ class KafkaHandler:
             if msg.offset > end:
                 break
             consumed_message = self._to_consumed_message(msg)
-            if consumed_message["error"] is None:
-                logger.debug("Kafka message consumed topic=%s", consumed_message["metadata"]["topic"])
-            else:
-                logger.warning(
-                    "Kafka payload parse issue topic=%s error=%s",
-                    consumed_message["metadata"]["topic"],
-                    consumed_message["error"]["type"] if consumed_message["error"] else "unknown",
-                )
+            self._log_consumed_message(consumed_message)
             yield consumed_message
 
     def consume(self) -> Generator[KafkaConsumedMessage]:
@@ -223,14 +191,7 @@ class KafkaHandler:
         while True:
             for msg in self.__consumer:
                 consumed_message = self._to_consumed_message(msg)
-                if consumed_message["error"] is None:
-                    logger.debug("Kafka message consumed topic=%s", consumed_message["metadata"]["topic"])
-                else:
-                    logger.warning(
-                        "Kafka payload parse issue topic=%s error=%s",
-                        consumed_message["metadata"]["topic"],
-                        consumed_message["error"]["type"] if consumed_message["error"] else "unknown",
-                    )
+                self._log_consumed_message(consumed_message)
                 yield consumed_message
             logger.warning(
                 "Kafka Consumer Stopped. Sleeping for interval before retry: %s", str(self.__polling_interval_secs)

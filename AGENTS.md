@@ -9,7 +9,7 @@
 - Subscription handlers: `framework/handlers/subscription/`
   - `factory.py`, `manager.py`, `type.py`
 - Shared handler utilities: `framework/handlers/utils/`
-  - `db_handler.py`, `kafka_handler.py`, `mqtt_client.py`, `mqtt_handler.py`
+  - `db_handler.py`, `kafka_handler.py`, `mqtt_client.py`, `mqtt_handler.py`, `payload.py`
 - Shared utilities: `framework/utils/`
   - `expression.py`, `redis_timeseries.py`, `timeseries.py`, `timeseries_manager.py`
 - Worker modules: `framework/worker/`
