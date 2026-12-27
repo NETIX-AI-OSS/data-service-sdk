@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from framework.handlers.output.factory import Factory
 from framework.types import OutputProducer
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -24,7 +21,6 @@ class OutputManager:
 
     def init_manager(self, output_handlers_config: list[dict[str, Any]]) -> None:
         for output_controller in output_handlers_config:
-            logger.debug(output_controller)
             _ = self.get_controller(output_controller["config"])
 
     # def remove_controller(self, output_type):

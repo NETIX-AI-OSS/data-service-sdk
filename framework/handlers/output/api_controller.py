@@ -13,8 +13,6 @@ logger = logging.getLogger(__name__)
 
 class ApiOutputController:
     def __init__(self, config: ApiOutputConfig) -> None:
-        logger.debug("TsdbOutput Controller COnfig")
-        logger.debug(config)
         self.url = config["url"]
         self.url_batch = config["url_batch"]
         self.timeout = config["timeout"]
