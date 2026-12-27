@@ -63,9 +63,3 @@ TSDB config skeleton:
 - `KafkaOutputController` expects payloads containing `id` for message key derivation.
 - Unknown output type causes `OutputManager.get_controller` to raise `ValueError`.
 - TSDB controller retries by resetting table/session on failure.
-
-## Related Links
-- [Handler Utilities](utils.md)
-- [Typed Contracts](../reference/types.md)
-- [Coverage Map](../testing/coverage.md)
-- [Documentation Index](../index.md)

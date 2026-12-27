@@ -54,9 +54,3 @@ print(controller.state, result)
 - A transition condition is considered satisfied when expression evaluation returns a truthy value.
 - Only transitions reachable from current state are attempted in `process()`.
 - Large vectorized inputs from legacy samples are not required by controller APIs; pass scalar values per evaluation.
-
-## Related Links
-- [Input Handlers](input.md)
-- [Expression Utility](../utils/expression.md)
-- [Typed Contracts](../reference/types.md)
-- [Documentation Index](../index.md)

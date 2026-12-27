@@ -55,9 +55,3 @@ ports and a CA file without TLS are rejected before the consumer connects.
 - Factory includes fallback defaults for missing config keys; explicit configs are preferred in production.
 - Kafka creates one `KafkaConsumer` during `init_consumer(...)` and reuses it for the consume loop.
 - MQTT uses one long-lived client per handler instance and subscribes again on every successful connect, even when the broker resumes a session.
-
-## Related Links
-- [Handler Utilities](utils.md)
-- [Typed Contracts](../reference/types.md)
-- [Coverage Map](../testing/coverage.md)
-- [Documentation Index](../index.md)

@@ -2,10 +2,6 @@
 
 This directory is the source of truth for project documentation.
 
-## Start Here
-- [Getting Started Overview](getting-started/overview.md)
-- [Repository Structure](architecture/repo-structure.md)
-
 The public Python import namespace is `data_service_sdk.*`.
 
 ## Handlers
@@ -26,6 +22,3 @@ The public Python import namespace is `data_service_sdk.*`.
 
 ## Reference
 - [Typed Contracts (`framework/types.py`)](reference/types.md)
-
-## Testing
-- [Coverage Map](testing/coverage.md)

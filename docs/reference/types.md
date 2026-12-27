@@ -54,10 +54,4 @@ api_config: ApiOutputConfig = {
 
 ## Known Constraints and Edge Cases
 - TypedDict contracts are not runtime validation; callers must validate external payloads.
-- Protocol methods currently use placeholder method bodies for typing ergonomics and are directly covered by tests.
-
-## Related Links
-- [Handler Utilities](../handlers/utils.md)
-- [Output Handlers](../handlers/output.md)
-- [Coverage Map](../testing/coverage.md)
-- [Documentation Index](../index.md)
+- Protocol methods have docstring-only bodies. They describe an interface for the type checker and hold no behavior to test.
