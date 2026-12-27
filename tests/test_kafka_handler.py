@@ -8,6 +8,7 @@ from typing import Any, cast
 import pytest
 
 from framework.handlers.utils import kafka_handler
+from framework.handlers.utils.payload import normalize_payload
 
 
 def make_dummy_message(offset: int, value: Any = None, **overrides: Any) -> Any:
@@ -179,7 +180,7 @@ def test_kafka_handler_normalizes_payload_key_and_header_variants(monkeypatch: p
     assert results[1]["metadata"]["headers"] == [{"key": "h1", "value_text": None, "value_bytes_b64": None}]
 
     assert results[2]["data"] == 123
-    assert kafka_handler.KafkaHandler._normalize_payload(None) == b""  # pylint: disable=protected-access
+    assert normalize_payload(None) == b""
 
 
 def test_kafka_handler_produce_and_flush(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -293,7 +294,7 @@ def _record_client_kwargs(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any
 
 def test_kafka_subclass_without_super_keeps_plaintext(monkeypatch: pytest.MonkeyPatch) -> None:
     class CustomKafkaHandler(kafka_handler.KafkaHandler):
-        def __init__(self) -> None:  # pylint: disable=super-init-not-called
+        def __init__(self) -> None:
             self.custom = True
 
     monkeypatch.setenv("KAFKA_SECURITY_PROTOCOL", "SASL_SSL")

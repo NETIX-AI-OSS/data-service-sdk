@@ -45,7 +45,7 @@ class RedisTimeseriesClient(Protocol):
     def get(self, key: str | int) -> Any:
         """Read the latest value from a series."""
 
-    def revrange(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def revrange(
         self,
         key: str | int,
         from_time: str,
@@ -88,7 +88,7 @@ class Timeseries:
             retention_msecs = DEFAULT_RETENTION_MSECS
         _ = meta
         self.retention_msecs = retention_msecs
-        self.id = str(ts_id)  # pylint: disable=invalid-name
+        self.id = str(ts_id)
         logger.debug("ts init : %s", self.id)
         labels = {"id": self.id}
         try:

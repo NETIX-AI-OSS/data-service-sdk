@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# pylint: disable=protected-access,too-many-instance-attributes
 import json
 from types import SimpleNamespace
 from typing import Any, cast

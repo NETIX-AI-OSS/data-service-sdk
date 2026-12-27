@@ -47,7 +47,7 @@ def mqtt_give_up_secs(environ: Mapping[str, str] | None = None) -> float:
     return DEFAULT_GIVE_UP_SECS
 
 
-def create_mqtt_client(  # pylint: disable=too-many-arguments
+def create_mqtt_client(
     *,
     client_id: str = "",
     clean_session: bool = True,
@@ -88,7 +88,7 @@ class MqttPublishStalledError(RuntimeError):
 
 
 # Delivery state and network-loop lifecycle must stay on this one publisher.
-class MqttPublisher:  # pylint: disable=too-many-instance-attributes
+class MqttPublisher:
     """Keep a paho client alive; finite give-up deadlines remain opt-in.
 
     A successful paho return only queues the packet. This class checks paho's

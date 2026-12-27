@@ -11,7 +11,7 @@ from unittest.mock import Mock, call
 
 import paho.mqtt.client as mqtt
 import pytest
-from data_service_sdk.handlers.utils import mqtt_client  # pylint: disable=import-error
+from data_service_sdk.handlers.utils import mqtt_client
 
 from framework.handlers.utils.mqtt_client import MqttPublisher, MqttPublishStalledError
 
@@ -189,9 +189,9 @@ def test_acknowledged_message_is_removed_from_pending_queue(clock: list[float]) 
     info.is_published.side_effect = [False, False, True, True]
     publisher = MqttPublisher(client, give_up_secs=300)
     publisher.publish("telemetry", "1")
-    assert len(publisher._pending) == 1  # pylint: disable=protected-access
+    assert len(publisher._pending) == 1
     publisher.publish("telemetry", "2")
-    assert len(publisher._pending) == 0  # pylint: disable=protected-access
+    assert len(publisher._pending) == 0
 
 
 def test_pending_queue_has_a_hard_limit(monkeypatch: pytest.MonkeyPatch, clock: list[float]) -> None:
@@ -227,7 +227,7 @@ def test_concurrent_health_checks_do_not_pop_the_same_message_twice() -> None:
             started.set()
         try:
             publisher.check_health()
-        except Exception as exc:  # pylint: disable=broad-exception-caught
+        except Exception as exc:
             errors.append(exc)
 
     first = threading.Thread(target=check)
@@ -289,12 +289,12 @@ def test_real_paho_offline_qos_one_is_accepted_and_later_drained() -> None:
     info = publisher.publish("telemetry", "value", qos=1)
     assert info is not None
     assert info.rc == mqtt.MQTT_ERR_NO_CONN
-    assert len(publisher._pending) == 1  # pylint: disable=protected-access
+    assert len(publisher._pending) == 1
     # Paho retains this packet while offline. Its public is_published() still
     # raises after an acknowledgement because the initial rc remains NO_CONN.
-    info._set_as_published()  # pylint: disable=protected-access
+    info._set_as_published()
     publisher.check_health()
-    assert len(publisher._pending) == 0  # pylint: disable=protected-access
+    assert len(publisher._pending) == 0
 
 
 def test_paho_queue_full_returns_backpressure_when_another_user_filled_it(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -303,7 +303,7 @@ def test_paho_queue_full_returns_backpressure_when_another_user_filled_it(monkey
     assert client.publish("other", "first", qos=1).rc == mqtt.MQTT_ERR_NO_CONN
     publisher = MqttPublisher(client)
     assert publisher.publish("telemetry", "second", qos=1) is None
-    assert not publisher._pending  # pylint: disable=protected-access
+    assert not publisher._pending
 
 
 def test_infinite_outage_applies_backpressure_and_recovers_without_clearing_queue(
@@ -319,7 +319,7 @@ def test_infinite_outage_applies_backpressure_and_recovers_without_clearing_queu
     assert client.publish.call_count == 1
     clock[0] = 301.0
     publisher.check_health()
-    assert len(publisher._pending) == 1  # pylint: disable=protected-access
+    assert len(publisher._pending) == 1
     client.disconnect.assert_called_once_with()
     client.loop_stop.assert_called_once_with()
     assert client.connect_async.call_count == 2
@@ -386,7 +386,7 @@ def test_stop_during_recovery_wait_does_not_restart_client(clock: list[float]) -
     publisher = MqttPublisher(client)
     publisher.connect("broker")
     clock[0] = 301.0
-    lock = publisher._lifecycle_lock  # pylint: disable=protected-access
+    lock = publisher._lifecycle_lock
     finished = threading.Event()
 
     def check() -> None:
@@ -397,13 +397,13 @@ def test_stop_during_recovery_wait_does_not_restart_client(clock: list[float]) -
     with lock:
         thread.start()
         for _ in range(1000):
-            if publisher._last_recovery_time is not None:  # pylint: disable=protected-access
+            if publisher._last_recovery_time is not None:
                 break
             time.sleep(0.001)
-        assert publisher._last_recovery_time == 301.0  # pylint: disable=protected-access
-        with publisher._state_lock:  # pylint: disable=protected-access
-            publisher._stopped = True  # pylint: disable=protected-access
-            publisher._connection = None  # pylint: disable=protected-access
+        assert publisher._last_recovery_time == 301.0
+        with publisher._state_lock:
+            publisher._stopped = True
+            publisher._connection = None
     thread.join(timeout=2)
     assert finished.is_set()
     client.loop_stop.assert_not_called()
@@ -419,7 +419,7 @@ def test_callback_stop_during_recovery_join_does_not_deadlock_or_reconnect(clock
     callback_done = threading.Event()
 
     def loop_stop() -> None:
-        if threading.current_thread() is not client._thread:  # pylint: disable=protected-access
+        if threading.current_thread() is not client._thread:
             joining.set()
             assert callback_done.wait(timeout=2)
 
@@ -431,7 +431,7 @@ def test_callback_stop_during_recovery_join_does_not_deadlock_or_reconnect(clock
         callback_done.set()
 
     callback_thread = threading.Thread(target=stop_from_callback, daemon=True)
-    client._thread = callback_thread  # pylint: disable=protected-access
+    client._thread = callback_thread
     callback_thread.start()
     recovery_thread = threading.Thread(target=publisher.check_health, daemon=True)
     recovery_thread.start()

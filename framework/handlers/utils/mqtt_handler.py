@@ -20,12 +20,8 @@ from framework.handlers.utils.mqtt_client import (
     create_mqtt_client,
     mqtt_give_up_secs,
 )
-from framework.types import (
-    MqttConsumedMessage,
-    MqttConsumeError,
-    MqttPacketMetadata,
-    MqttPayloadFormat,
-)
+from framework.handlers.utils.payload import normalize_payload, parse_payload
+from framework.types import MqttConsumedMessage, MqttPacketMetadata
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +51,7 @@ class MqttHandler:
     __auth: dict[str, str] | None = None
     __consumer_state: _MqttConsumerState | None = None
 
-    def init_consumer(  # pylint: disable=too-many-arguments
+    def init_consumer(
         self,
         topic: str,
         host: str,
@@ -110,35 +106,6 @@ class MqttHandler:
             "received_at_iso": current_time.isoformat(),
             "payload_format": "json",
         }
-
-    @staticmethod
-    def _parse_payload(
-        payload: bytes,
-    ) -> tuple[Any | None, MqttConsumeError | None, MqttPayloadFormat]:
-        try:
-            return json.loads(payload), None, "json"
-        except UnicodeDecodeError as error:
-            return (
-                payload,
-                {"type": "unicode_decode_error", "message": str(error)},
-                "raw_bytes",
-            )
-        except json.JSONDecodeError as error:
-            return (
-                payload,
-                {"type": "json_decode_error", "message": str(error)},
-                "raw_bytes",
-            )
-
-    @staticmethod
-    def _normalize_payload(payload: Any) -> bytes:
-        if isinstance(payload, bytes):
-            return payload
-        if isinstance(payload, bytearray):
-            return bytes(payload)
-        if payload is None:
-            return b""
-        return str(payload).encode("utf-8", errors="replace")
 
     def _on_connect(
         self,
@@ -254,8 +221,6 @@ class MqttHandler:
         state = self.__consumer_state
         if state is None:
             raise RuntimeError("MQTT consumer not initialized")
-        if state.messages is None:
-            raise RuntimeError("MQTT consumer message queue not initialized")
 
         while True:
             if state.closed.is_set():
@@ -284,10 +249,6 @@ class MqttHandler:
                 )
                 state.connected = False
 
-    @staticmethod
-    def _reconnect_give_up_secs() -> float:
-        return mqtt_give_up_secs()
-
     def _reconnect_with_backoff(self, client: mqtt.Client) -> None:
         """Retry a dropped connection until a configured finite deadline."""
         self._connect_with_backoff(client, initial=False)
@@ -296,7 +257,7 @@ class MqttHandler:
         state = self.__consumer_state
         if state is None or self.__host is None:
             raise RuntimeError("MQTT consumer not initialized")
-        give_up_secs = self._reconnect_give_up_secs()
+        give_up_secs = mqtt_give_up_secs()
         deadline = time.monotonic() + give_up_secs
         delay = RECONNECT_BACKOFF_MIN_SECS
         attempt = 0
@@ -353,9 +314,9 @@ class MqttHandler:
         host = self.__host
         while True:
             msg_obj = self._get_next_message()
-            payload = self._normalize_payload(msg_obj.payload)
+            payload = normalize_payload(msg_obj.payload)
             metadata = self._extract_message_metadata(msg_obj, topic, host, payload)
-            data, parse_error, payload_format = self._parse_payload(payload)
+            data, parse_error, payload_format = parse_payload(payload)
             metadata["payload_format"] = payload_format
 
             consumed_message: MqttConsumedMessage = {
@@ -403,7 +364,7 @@ class MqttHandler:
                 tls=None,  # You can configure TLS/SSL here if needed
                 client_id="",  # Client ID (leave empty for automatic generation)
             )
-        except Exception as error:  # pylint: disable=broad-exception-caught
+        except Exception as error:
             logger.error("Error : %s", error)
 
     def flush(self) -> None:

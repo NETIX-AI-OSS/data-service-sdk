@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# pylint: disable=no-member,too-many-arguments,too-many-positional-arguments
 from typing import Any, cast
 
 import pytest
@@ -23,7 +22,7 @@ class DummyKafkaHandler:
         kafka_ts_offset_reset: str,
         kafka_ts_auto_commit: bool,
         polling_interval_secs: float,
-    ) -> None:  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    ) -> None:
         self.init_args = (
             topic,
             kafka_bootstrap_servers,
@@ -39,7 +38,7 @@ class DummyMqttHandler:
         self.init_args: tuple[str, str, str, str] | None = None
         self.transport: tuple[int, bool, str | None] | None = None
 
-    def init_consumer(  # pylint: disable=too-many-arguments
+    def init_consumer(
         self, topic: str, host: str, user: str, password: str, *, port: int, tls: bool, ca_file: str | None
     ) -> None:
         self.init_args = (topic, host, user, password)

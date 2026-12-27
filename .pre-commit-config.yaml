@@ -15,20 +15,6 @@ repos:
 
   - repo: local
     hooks:
-      - id: pylint
-        name: pylint
-        entry: uv run pylint
-        language: system
-        types: [python]
-        require_serial: true
-
-      - id: prospector
-        name: prospector
-        entry: uv run prospector
-        language: system
-        types: [python]
-        require_serial: true
-
       - id: mypy
         name: mypy
         entry: uv run mypy --config-file mypy.ini .

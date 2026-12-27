@@ -30,6 +30,7 @@ _MODULE_ALIASES = {
     "data_service_sdk.handlers.utils.kafka_handler": "framework.handlers.utils.kafka_handler",
     "data_service_sdk.handlers.utils.mqtt_handler": "framework.handlers.utils.mqtt_handler",
     "data_service_sdk.handlers.utils.mqtt_client": "framework.handlers.utils.mqtt_client",
+    "data_service_sdk.handlers.utils.payload": "framework.handlers.utils.payload",
     "data_service_sdk.utils": "framework.utils",
     "data_service_sdk.utils.expression": "framework.utils.expression",
     "data_service_sdk.utils.redis_timeseries": "framework.utils.redis_timeseries",
