@@ -10,7 +10,8 @@ This project uses two-component release tags (`v1.5`) and three-component packag
 
 ## Unreleased
 
-This removes public modules, so the next release must be 2.0.0.
+This removes public modules, so the next release must be `2.0.0` (tag `v2.0`); do not
+publish this tree as a `1.10.x` release.
 
 ### Removed: BREAKING
 
@@ -18,6 +19,15 @@ This removes public modules, so the next release must be 2.0.0.
   `framework.handlers.input.*`, `framework.utils.expression`,
   `framework.handlers.output.*`, and `framework.worker.state_handler.*`, along
   with their unused `transitions` and `requests` runtime dependencies.
+- **Migration note:** Consumers that still import any of the removed modules should stay
+  pinned on tag `v1.10`, or switch to the direct low-level utilities that remain supported
+  (`handlers.utils.db_handler`, `handlers.utils.kafka_handler`,
+  `handlers.utils.mqtt_handler`, `handlers.utils.mqtt_client`,
+  `handlers.subscription.manager`, and `utils.timeseries` / `utils.timeseries_manager`).
+  `WorkerHandler.build_full_config` intentionally continues serializing the caller's
+  worker `input_controller_type` and `output_handlers_config` keys into `config.json`, as
+  worker runtimes consume that configuration schema directly without importing the removed
+  SDK controller modules.
 
 ### Added
 
