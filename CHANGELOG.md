@@ -10,6 +10,15 @@ This project uses two-component release tags (`v1.5`) and three-component packag
 
 ## Unreleased
 
+This removes public modules, so the next release must be 2.0.0.
+
+### Removed: BREAKING
+
+- Removed unused legacy modules and their `data_service_sdk.*` aliases:
+  `framework.handlers.input.*`, `framework.utils.expression`,
+  `framework.handlers.output.*`, and `framework.worker.state_handler.*`, along
+  with their unused `transitions` and `requests` runtime dependencies.
+
 ### Added
 
 - `DataHandler.close()` closes the session and disposes the engine that `set_table` created.

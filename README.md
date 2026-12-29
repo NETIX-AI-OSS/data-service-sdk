@@ -9,7 +9,7 @@ uv add --raw "data-service-sdk @ git+https://github.com/NETIX-AI-OSS/data-servic
 
 ## Import
 ```python
-from data_service_sdk.handlers.output.manager import OutputManager
+from data_service_sdk.handlers.subscription.manager import SubscriptionManager
 from data_service_sdk.worker.deployment.deployment_handler import WorkerHandler
 ```
 
