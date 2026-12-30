@@ -39,7 +39,7 @@ organisation.
 
 ## Cross-repo contracts
 - Consumers pin a tag: data-service (workers and API), gateway-service, simulator-service and stormbreaker_backend. A breaking change needs a major version and a migration note.
-- `SUBSCRIPTION_TYPE` ids (`"1"`, `"2"`, ...) are stored in data-service rows; never renumber them.
+- `SUBSCRIPTION_TYPE` ids and the output controller ids (kafka `"1"`, tsdb `"2"`, api `"3"`, mqtt `"4"`) are stored in data-service rows; never renumber them. This library no longer defines the output ids, but `WorkerHandler.build_full_config` still copies them into `output_handlers_config`.
 - Message envelopes (`KafkaConsumedMessage`, `MqttConsumedMessage` with `data`, `metadata`, `error`) are read by data-service workers; adding a key is fine, renaming one is breaking.
 - `PlatformKafkaHandler` env names (`KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_*`, `KAFKA_SSL_CAFILE`) and `REDIS_*`, `MQTT_GIVE_UP_SECS` are set by the consumers' Kubernetes ConfigMaps and Secrets.
 - k8s-utils-py is another NETIX-AI-OSS library pinned by git tag in `pyproject.toml`.
