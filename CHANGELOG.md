@@ -8,10 +8,7 @@
 This project uses two-component release tags (`v1.5`) and three-component package versions
 (`1.5.0`); the two refer to the same release.
 
-## Unreleased
-
-This removes public modules, so the next release must be `2.0.0` (tag `v2.0`); do not
-publish this tree as a `1.10.x` release.
+## 2.0.0: 2026-12-31 (tag `v2.0`)
 
 ### Removed: BREAKING
 
@@ -36,8 +33,7 @@ publish this tree as a `1.10.x` release.
 ### Changed
 
 - `DataHandler.insert_tsdb` and `insert_tsdb_linear` now raise errors that persist, where before the call
-  never returned. Callers must handle the exception. `TsdbOutputController` logs the error and drops those rows;
-  `produce` then reopens its handler and, as before, raises if that fails.
+  never returned. Callers must handle the exception.
 - Rows the database rejects as invalid (`DataError`) are skipped with a warning, like rows it reports as unsupported.
   The other rows in the batch are still inserted.
 
@@ -49,13 +45,10 @@ publish this tree as a `1.10.x` release.
   rejected row is skipped with a warning. Any other error is raised at once.
 - `DataHandler` disposes the engine it created when it reconnects, instead of leaving its connections open. An engine
   supplied by the caller is left alone.
-- `TsdbOutputController` closes the handler it replaces after a failed `produce`, and keeps the old one if the new one
-  cannot connect.
 
 ### Security
 
-- The output controllers, `OutputManager` and `ConfigHandler` no longer write whole configs, which can hold credentials,
-  to the debug log.
+- `ConfigHandler` no longer writes whole configs, which can hold credentials, to the debug log.
 
 ## 1.10.0: 2026-12-23 (tag `v1.10`)
 

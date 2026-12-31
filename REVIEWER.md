@@ -4,7 +4,7 @@
 Public (AGPL) Python 3.14 library, `uv`-managed, that data-service workers and several backend
 services import: Kafka and MQTT consumers and producers, Redis TimeSeries utilities, database
 helpers, and Kubernetes worker deployment through k8s-utils-py. Services install it from a git tag
-(`data-service-sdk @ git+...@v1.10`), so a bug here lands in every worker on the next pin bump:
+(`data-service-sdk @ git+...@v2.0`), so a bug here lands in every worker on the next pin bump:
 silent consumers, unbounded Redis keys, plaintext credentials or a worker deployed without its
 organisation.
 
