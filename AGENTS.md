@@ -2,18 +2,14 @@
 
 ## Project Structure and Module Organization
 - Source package: `framework/`
-- Input handlers: `framework/handlers/input/`
-  - `expression.py`, `state_machine.py`, `factory.py`, `input_controller_type.py`
-- Output handlers: `framework/handlers/output/`
-  - `api_controller.py`, `kafka_controller.py`, `tsdb_controller.py`, `factory.py`, `manager.py`, `type.py`
 - Subscription handlers: `framework/handlers/subscription/`
   - `factory.py`, `manager.py`, `type.py`
 - Shared handler utilities: `framework/handlers/utils/`
   - `db_handler.py`, `kafka_handler.py`, `mqtt_client.py`, `mqtt_handler.py`, `payload.py`
 - Shared utilities: `framework/utils/`
-  - `expression.py`, `redis_timeseries.py`, `timeseries.py`, `timeseries_manager.py`
+  - `redis_timeseries.py`, `timeseries.py`, `timeseries_manager.py`
 - Worker modules: `framework/worker/`
-  - `base_worker.py`, `deployment/deployment_handler.py`, `state_handler/state_handler.py`, `utils/config_handler.py`
+  - `base_worker.py`, `deployment/deployment_handler.py`, `utils/config_handler.py`
 - Type contracts: `framework/types.py`
 - Tests: `tests/` (mirrors module behavior and protocol coverage)
 - Tooling files: `pyproject.toml`, `uv.lock`, `mypy.ini`, `pytest.ini`

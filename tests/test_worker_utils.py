@@ -3,42 +3,14 @@ from __future__ import annotations
 import io
 import json
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from kubernetes.client import ApiException
 
 from framework.worker import base_worker
 from framework.worker.deployment import deployment_handler
-from framework.worker.state_handler import state_handler
 from framework.worker.utils import config_handler
-
-
-class DummyTimeseries:
-    def __init__(self) -> None:
-        self.values: list[Any] = []
-
-    def get_last_n(self, _count: int) -> list[Any]:
-        return self.values[-1:] if self.values else []
-
-    def add(self, value: Any) -> None:
-        self.values.append((0, value))
-
-
-class DummyTimeseriesManager:
-    def __init__(self) -> None:
-        self.created: dict[str, DummyTimeseries] = {}
-
-    def get_timeseries_create_if_not_present(self, ts_id: str) -> DummyTimeseries:
-        return self.created.setdefault(ts_id, DummyTimeseries())
-
-
-@pytest.fixture(name="state_manager")
-def state_manager_fixture(monkeypatch: pytest.MonkeyPatch) -> DummyTimeseriesManager:
-    manager = DummyTimeseriesManager()
-    monkeypatch.setattr(state_handler, "TimeseriesManger", lambda: manager)
-    monkeypatch.setattr(state_handler.StateHandler, "timeseries_manager", cast(Any, manager))
-    return manager
 
 
 def _make_worker(
@@ -65,30 +37,6 @@ def _make_worker(
     }
     fields.update(overrides)
     return SimpleNamespace(**fields)
-
-
-def test_state_handler_get_default_and_roundtrip(state_manager: DummyTimeseriesManager) -> None:
-    handler = state_handler.StateHandler()
-
-    assert handler.get_state("worker", "state", default=0) == 0
-    handler.set_state("worker", "state", 123)
-    assert handler.get_state("worker", "state", default=0) == 123
-    assert "worker/state" in state_manager.created
-
-
-def test_worker_offset_handler_returns_current_ms_and_persists(
-    monkeypatch: pytest.MonkeyPatch,
-    state_manager: DummyTimeseriesManager,
-) -> None:
-    monkeypatch.setattr(state_handler.time, "time", lambda: 1700.123)
-    monkeypatch.setattr(state_handler.WorkerOffsetHandler, "state_handler", state_handler.StateHandler())
-    offset_handler = state_handler.WorkerOffsetHandler()
-
-    now_ms = offset_handler.get_offset("worker", retention_ts_sec=60)
-    assert now_ms == 1700123
-    offset_handler.set_offset("worker", now_ms + 5)
-
-    assert state_manager.created["worker/worker_offset_timestamp"].values == [(0, 1700128)]
 
 
 def test_config_handler_reads_config(monkeypatch: pytest.MonkeyPatch) -> None:
