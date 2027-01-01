@@ -4,7 +4,7 @@ import importlib
 import sys
 from types import ModuleType
 
-__version__ = "2.0.0"
+__version__ = "3.0.0"
 
 _MODULE_ALIASES = {
     "data_service_sdk.types": "framework.types",
