@@ -4,7 +4,7 @@ Python SDK for data-service processing: input evaluation, subscription consumpti
 
 ## Install
 ```bash
-uv add --raw "data-service-sdk @ git+https://github.com/NETIX-AI-OSS/data-service-sdk.git@v2.0"
+uv add --raw "data-service-sdk @ git+https://github.com/NETIX-AI-OSS/data-service-sdk.git@v3.0"
 ```
 
 ## Import

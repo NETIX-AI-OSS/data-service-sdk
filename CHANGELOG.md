@@ -8,19 +8,21 @@
 This project uses two-component release tags (`v1.5`) and three-component package versions
 (`1.5.0`); the two refer to the same release.
 
-## Unreleased
+## 3.0.0: 2027-01-01 (tag `v3.0`)
 
 ### Changed: BREAKING
 
-- Requires Python 3.15 or newer, so the next release is 3.0.0.
+- Requires Python 3.15 or newer.
 - **Migration note:** A service on 3.14 has to move to 3.15, including `requires-python` in its `pyproject.toml`, before
   it can take this release, or stay pinned on tag `v2.0`. No import, class or function changes.
-
-### Changed
-
 - The MQTT consumer asks for a clean session. It subscribes with QoS 0, so a kept session did not protect messages sent
   while it was away, but each restarted process left one behind on the broker, which kept offering it every message
   until the session expired.
+- **Migration note:** Nothing to change. Messages published while a consumer is disconnected are not delivered after it
+  reconnects. MQTT never promised them at QoS 0, but a broker may have queued some for the kept session.
+
+### Changed
+
 - `received_at_ms` and `received_at_iso` of an MQTT message are the time it arrived, not the time the caller read it.
 
 ### Fixed
