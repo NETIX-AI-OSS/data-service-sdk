@@ -157,6 +157,21 @@ def test_consuming_again_after_a_failure_starts_a_new_reader(monkeypatch: pytest
     assert next(handler.consume())["data"] == 42
 
 
+def test_consuming_again_works_after_the_reader_thread_could_not_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_dummy_client(monkeypatch, [("connect", False), ("message", make_dummy_message(b"42"))])
+    handler = mqtt_handler.MqttHandler()
+    handler.init_consumer("t", "h", "u", "p")
+
+    def cannot_start(_thread: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", cannot_start)
+        with pytest.raises(RuntimeError, match="can't start new thread"):
+            next(handler.consume())
+    assert next(handler.consume())["data"] == 42
+
+
 def test_a_message_loop_that_ends_because_of_close_does_not_warn(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

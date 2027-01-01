@@ -302,9 +302,13 @@ class MqttHandler:
         if state is None:
             raise RuntimeError("MQTT consumer not initialized")
         if state.messages.claim_reader():
-            threading.Thread(
-                target=self._read_until_closed, args=(client, state), name="mqtt-consumer-reader", daemon=True
-            ).start()
+            try:
+                threading.Thread(
+                    target=self._read_until_closed, args=(client, state), name="mqtt-consumer-reader", daemon=True
+                ).start()
+            except BaseException as error:
+                # Raised by get() below, which also lets the next call try again.
+                state.messages.fail(error)
         return state.messages.get()
 
     def _read_until_closed(self, client: mqtt.Client, state: _MqttConsumerState) -> None:
