@@ -8,6 +8,27 @@
 This project uses two-component release tags (`v1.5`) and three-component package versions
 (`1.5.0`); the two refer to the same release.
 
+## Unreleased
+
+### Changed: BREAKING
+
+- Requires Python 3.15 or newer, so the next release is 3.0.0.
+- **Migration note:** A service on 3.14 has to move to 3.15, including `requires-python` in its `pyproject.toml`, before
+  it can take this release, or stay pinned on tag `v2.0`. No import, class or function changes.
+
+### Changed
+
+- The MQTT consumer asks for a clean session. It subscribes with QoS 0, so a kept session did not protect messages sent
+  while it was away, but each restarted process left one behind on the broker, which kept offering it every message
+  until the session expired.
+- `received_at_ms` and `received_at_iso` of an MQTT message are the time it arrived, not the time the caller read it.
+
+### Fixed
+
+- The MQTT consumer no longer loses the rest of a burst when the caller is slow. It read its connection only between
+  messages, so a broker that closes clients which stop reading disconnected it. A background thread now reads while the
+  caller works. Up to 20,000 messages or 64 MiB wait in memory; past that the oldest are dropped with a warning.
+
 ## 2.0.0: 2026-12-31 (tag `v2.0`)
 
 ### Removed: BREAKING

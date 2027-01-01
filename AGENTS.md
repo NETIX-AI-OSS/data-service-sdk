@@ -40,7 +40,7 @@
 - Format: `uv run ruff format framework tests`
 
 ## Coding Style and Naming
-- Python `>=3.14`
+- Python `>=3.15`
 - Ruff line length: `120`
 - Naming:
   - modules/functions/variables: `snake_case`

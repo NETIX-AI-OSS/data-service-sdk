@@ -97,6 +97,14 @@ MQTT consume envelope (typed by `MqttConsumedMessage`) mirrors the same pattern 
 If MQTT transport settings fail validation during reconfiguration, the previous
 consumer stays active. Call `close_consumer()` to stop it explicitly.
 
+From the first message on, a background thread reads the MQTT connection while the
+caller works, so a burst is read at once even when handling it takes longer. Messages
+wait in order in memory, at most 20,000 of them or 64 MiB. Past either limit the oldest
+are dropped and a warning with the count is logged at most once a minute. A single
+message larger than 64 MiB is still delivered.
+`received_at_ms` and `received_at_iso` are the time the message arrived. Messages still
+waiting when the consumer is closed or the process ends are lost, as is normal for QoS 0.
+
 ## Known Constraints and Edge Cases
 - DB `insert_tsdb` falls back to row-by-row inserts when the database rejects the batch (`IntegrityError`, `DataError`,
   `NotSupportedError`). Rows it still rejects are skipped with a warning; the other rows are inserted.
