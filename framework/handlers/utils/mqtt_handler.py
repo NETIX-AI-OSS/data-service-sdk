@@ -4,9 +4,9 @@ import hashlib
 import json
 import logging
 import os
-import queue
 import threading
 import time
+from collections import deque
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -30,13 +30,71 @@ RECONNECT_BACKOFF_MIN_SECS = 1.0
 RECONNECT_BACKOFF_MAX_SECS = 30.0
 # The shared default retries indefinitely; a finite MQTT_GIVE_UP_SECS can bound retries.
 DEFAULT_RECONNECT_GIVE_UP_SECS = DEFAULT_GIVE_UP_SECS
+# Received messages waiting for the caller. Past either limit the oldest are dropped, so memory stays bounded.
+MAX_BUFFERED_MESSAGES = 20_000
+MAX_BUFFERED_BYTES = 64 * 1024 * 1024
+DROP_WARNING_INTERVAL_SECS = 60.0
+
+
+class _MessageBuffer:
+    """Hand messages from the reader thread to the caller, in order and within fixed limits."""
+
+    def __init__(self) -> None:
+        self._ready = threading.Condition()
+        self._items: deque[tuple[Any, datetime, int]] = deque()
+        self._bytes = 0
+        self._failure: BaseException | None = None
+        self._dropped = 0
+        self._next_drop_warning = 0.0
+
+    def put(self, message: Any) -> None:
+        payload = message.payload
+        size = len(payload) if isinstance(payload, (bytes, bytearray)) else 0
+        dropped = 0
+        with self._ready:
+            self._items.append((message, datetime.now(UTC), size))
+            self._bytes += size
+            # The newest message always stays, even when it is over the byte limit by itself.
+            while len(self._items) > 1 and (
+                len(self._items) > MAX_BUFFERED_MESSAGES or self._bytes > MAX_BUFFERED_BYTES
+            ):
+                self._bytes -= self._items.popleft()[2]
+                self._dropped += 1
+            if self._dropped and time.monotonic() >= self._next_drop_warning:
+                dropped, self._dropped = self._dropped, 0
+                self._next_drop_warning = time.monotonic() + DROP_WARNING_INTERVAL_SECS
+            self._ready.notify()
+        if dropped:
+            logger.warning("MQTT consumer is too slow: dropped the %s oldest unread message(s)", dropped)
+
+    def get(self) -> tuple[Any, datetime]:
+        """Wait for a message. A reader failure is raised once, after the messages that came before it."""
+        with self._ready:
+            while not self._items:
+                if self._failure is not None:
+                    failure, self._failure = self._failure, None
+                    raise failure
+                self._ready.wait()
+            message, received_at, size = self._items.popleft()
+            self._bytes -= size
+            return message, received_at
+
+    def fail(self, error: BaseException, *, discard: bool = False) -> None:
+        with self._ready:
+            if discard:
+                self._items.clear()
+                self._bytes = 0
+            if self._failure is None:
+                self._failure = error
+            self._ready.notify()
 
 
 @dataclass
 class _MqttConsumerState:
     client_id: str
     client: mqtt.Client | None = None
-    messages: queue.Queue[Any] = field(default_factory=queue.Queue)
+    messages: _MessageBuffer = field(default_factory=_MessageBuffer)
+    reader: threading.Thread | None = None
     connected: bool = False
     connect_error: RuntimeError | None = None
     closed: threading.Event = field(default_factory=threading.Event)
@@ -90,9 +148,8 @@ class MqttHandler:
 
     @staticmethod
     def _extract_message_metadata(
-        msg_obj: Any, subscription_topic: str, host: str, payload: bytes
+        msg_obj: Any, subscription_topic: str, host: str, payload: bytes, received_at: datetime
     ) -> MqttPacketMetadata:
-        current_time = datetime.now(UTC)
         return {
             "topic": str(msg_obj.topic or ""),
             "subscription_topic": subscription_topic,
@@ -102,10 +159,15 @@ class MqttHandler:
             "mid": cast(int | None, msg_obj.mid),
             "dup": bool(msg_obj.dup),
             "payload_size_bytes": len(payload),
-            "received_at_ms": int(current_time.timestamp() * 1000),
-            "received_at_iso": current_time.isoformat(),
+            "received_at_ms": int(received_at.timestamp() * 1000),
+            "received_at_iso": received_at.isoformat(),
             "payload_format": "json",
         }
+
+    def _state_of(self, client: mqtt.Client) -> _MqttConsumerState | None:
+        """Return the consumer state this client belongs to; None once it was closed or replaced."""
+        state = self.__consumer_state
+        return state if state is not None and state.client is client else None
 
     def _on_connect(
         self,
@@ -115,7 +177,7 @@ class MqttHandler:
         reason_code: Any,
         _properties: Any,
     ) -> None:
-        state = self.__consumer_state
+        state = self._state_of(client)
         if state is None:
             return
         if reason_code != 0:
@@ -131,10 +193,8 @@ class MqttHandler:
             state.connect_error = RuntimeError("MQTT consumer topic not configured")
             return
 
-        # Always (re)subscribe, even when the broker resumed a persistent session. A resumed session
-        # is no proof the subscription exists: if the previous connection dropped between CONNACK and
-        # SUBACK, the broker keeps a session with no subscriptions and the consumer would otherwise
-        # stay connected but silent. A duplicate SUBSCRIBE on an existing session is idempotent.
+        # Always subscribe, even if the broker reports a resumed session: that is no proof the subscription exists,
+        # and without one the consumer stays connected but silent. A duplicate SUBSCRIBE is harmless.
         result, _mid = client.subscribe(self.__topic_name, qos=0)
         if result != mqtt.MQTT_ERR_SUCCESS:
             state.connected = False
@@ -149,20 +209,22 @@ class MqttHandler:
 
     def _on_disconnect(
         self,
-        _client: mqtt.Client,
+        client: mqtt.Client,
         _userdata: Any,
         _flags: Any,
         reason_code: Any,
         _properties: Any,
     ) -> None:
-        if self.__consumer_state is not None:
-            self.__consumer_state.connected = False
+        state = self._state_of(client)
+        if state is not None:
+            state.connected = False
         if reason_code not in (0, None):
             logger.warning("MQTT consumer disconnected: %s", reason_code)
 
-    def _on_message(self, _client: mqtt.Client, _userdata: Any, message: Any) -> None:
-        if self.__consumer_state is not None:
-            self.__consumer_state.messages.put(message)
+    def _on_message(self, client: mqtt.Client, _userdata: Any, message: Any) -> None:
+        state = self._state_of(client)
+        if state is not None:
+            state.messages.put(message)
 
     def _ensure_consumer_client(self) -> mqtt.Client:
         state = self.__consumer_state
@@ -174,7 +236,8 @@ class MqttHandler:
 
         client = create_mqtt_client(
             client_id=state.client_id,
-            clean_session=False,
+            # QoS 0 gains nothing from a kept session, and the broker would queue for it long after this process ended.
+            clean_session=True,
             username=self.__auth["username"],
             password=self.__auth["password"],
             tls=self.__tls,
@@ -185,7 +248,6 @@ class MqttHandler:
         client.on_disconnect = self._on_disconnect
         client.on_message = self._on_message
 
-        state.messages = queue.Queue()
         state.connected = False
         state.connect_error = None
         state.client = client
@@ -194,7 +256,7 @@ class MqttHandler:
         return client
 
     def _wait_for_connection(self, client: mqtt.Client, *, deadline: float = float("inf")) -> None:
-        state = self.__consumer_state
+        state = self._state_of(client)
         if state is None:
             raise RuntimeError("MQTT consumer not initialized")
 
@@ -216,17 +278,31 @@ class MqttHandler:
             if result != mqtt.MQTT_ERR_SUCCESS:
                 raise RuntimeError(f"MQTT consumer loop failed during connect: {mqtt.error_string(result)}")
 
-    def _get_next_message(self) -> Any:
+    def _get_next_message(self) -> tuple[Any, datetime]:
         client = self._ensure_consumer_client()
-        state = self.__consumer_state
+        state = self._state_of(client)
         if state is None:
             raise RuntimeError("MQTT consumer not initialized")
+        if state.reader is None:
+            state.reader = threading.Thread(
+                target=self._read_until_closed, args=(client, state), name="mqtt-consumer-reader", daemon=True
+            )
+            state.reader.start()
+        return state.messages.get()
 
+    def _read_until_closed(self, client: mqtt.Client, state: _MqttConsumerState) -> None:
+        """Keep reading the socket while the caller works: a broker drops a client that stops reading."""
+        try:
+            self._read_messages(client, state)
+        except BaseException as error:
+            # Cleared first, so a caller that carries on after the error starts a new reader.
+            state.reader = None
+            state.messages.fail(error)
+
+    def _read_messages(self, client: mqtt.Client, state: _MqttConsumerState) -> None:
         while True:
             if state.closed.is_set():
                 raise RuntimeError("MQTT consumer closed")
-            if not state.messages.empty():
-                return state.messages.get()
 
             if state.connect_error is not None:
                 state.connect_error = None
@@ -242,7 +318,7 @@ class MqttHandler:
                 logger.warning("MQTT consumer loop failed (%s), reconnecting", error)
                 state.connected = False
                 continue
-            if result != mqtt.MQTT_ERR_SUCCESS:
+            if result != mqtt.MQTT_ERR_SUCCESS and not state.closed.is_set():
                 logger.warning(
                     "MQTT consumer loop returned %s, reconnecting",
                     mqtt.error_string(result),
@@ -254,7 +330,7 @@ class MqttHandler:
         self._connect_with_backoff(client, initial=False)
 
     def _connect_with_backoff(self, client: mqtt.Client, *, initial: bool) -> None:
-        state = self.__consumer_state
+        state = self._state_of(client)
         if state is None or self.__host is None:
             raise RuntimeError("MQTT consumer not initialized")
         give_up_secs = mqtt_give_up_secs()
@@ -298,12 +374,14 @@ class MqttHandler:
             delay = min(delay * 2, RECONNECT_BACKOFF_MAX_SECS)
 
     def close_consumer(self) -> None:
-        if self.__consumer_state is None:
+        state = self.__consumer_state
+        if state is None:
             return
-        self.__consumer_state.closed.set()
-        if self.__consumer_state.client is not None:
-            self.__consumer_state.client.disconnect()
+        state.closed.set()
+        if state.client is not None:
+            state.client.disconnect()
         self.__consumer_state = None
+        state.messages.fail(RuntimeError("MQTT consumer closed"), discard=True)
 
     def consume(self) -> Generator[MqttConsumedMessage]:
         logger.debug("Mqtt consume created")
@@ -313,9 +391,9 @@ class MqttHandler:
         topic = self.__topic_name
         host = self.__host
         while True:
-            msg_obj = self._get_next_message()
+            msg_obj, received_at = self._get_next_message()
             payload = normalize_payload(msg_obj.payload)
-            metadata = self._extract_message_metadata(msg_obj, topic, host, payload)
+            metadata = self._extract_message_metadata(msg_obj, topic, host, payload, received_at)
             data, parse_error, payload_format = parse_payload(payload)
             metadata["payload_format"] = payload_format
 

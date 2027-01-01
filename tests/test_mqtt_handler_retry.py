@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -195,15 +196,17 @@ def test_mqtt_handler_initial_loop_interrupt_is_not_retried(monkeypatch: pytest.
 
 def test_mqtt_handler_wait_for_connection_error_paths() -> None:
     handler = mqtt_handler.MqttHandler()
+    client = DummyClient()
     set_consumer_state(
         handler,
-        mqtt_handler._MqttConsumerState(client_id="client-id", connect_error=RuntimeError("boom")),
+        mqtt_handler._MqttConsumerState(
+            client_id="client-id", client=cast(Any, client), connect_error=RuntimeError("boom")
+        ),
     )
     with pytest.raises(RuntimeError, match="boom"):
-        handler._wait_for_connection(cast(Any, DummyClient()))
+        handler._wait_for_connection(cast(Any, client))
     assert consumer_state(handler).connect_error is None
 
-    client = DummyClient()
     client.events = [("loop_error", 6)]
     with pytest.raises(RuntimeError, match="loop failed during connect"):
         handler._wait_for_connection(cast(Any, client))
@@ -228,23 +231,23 @@ def test_mqtt_handler_internal_methods_require_initialized_state(monkeypatch: py
 def test_mqtt_handler_get_next_message_recovers_from_stored_connect_error(monkeypatch: pytest.MonkeyPatch) -> None:
     handler = mqtt_handler.MqttHandler()
     handler.init_consumer("topic", "host", "user", "pass")
+    client = DummyClient()
     set_consumer_state(
         handler,
         mqtt_handler._MqttConsumerState(
             client_id="client-id",
-            messages=mqtt_handler.queue.Queue(),
+            client=cast(Any, client),
             connected=True,
             connect_error=RuntimeError("connect boom"),
         ),
     )
 
-    client = DummyClient()
     client.events = [("connect", True), ("message", make_dummy_message(b"42"))]
     client.on_connect = handler._on_connect
     client.on_message = handler._on_message
     monkeypatch.setattr(handler, "_ensure_consumer_client", lambda: client)
 
-    assert handler._get_next_message().payload == b"42"
+    assert handler._get_next_message()[0].payload == b"42"
     assert consumer_state(handler).connect_error is None
     assert client.reconnect_calls == 1
 
@@ -257,7 +260,7 @@ def test_mqtt_handler_get_next_message_raises_on_reconnect_failure(monkeypatch: 
     client.reconnect_result = 9
     set_consumer_state(
         handler,
-        mqtt_handler._MqttConsumerState(client_id="client-id", messages=mqtt_handler.queue.Queue(), connected=False),
+        mqtt_handler._MqttConsumerState(client_id="client-id", client=cast(Any, client), connected=False),
     )
     monkeypatch.setattr(handler, "_ensure_consumer_client", lambda: client)
 
@@ -289,18 +292,21 @@ def test_mqtt_handler_consume_recovers_after_loop_failure(
 
 
 def test_mqtt_handler_close_during_message_loop_stops_consumer(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = install_dummy_client(monkeypatch, [("connect", False), ("message", make_dummy_message(b"42"))])
     handler = mqtt_handler.MqttHandler()
+    first_consumed = threading.Event()
+
+    def close_after_first() -> None:
+        assert first_consumed.wait(5)
+        handler.close_consumer()
+
+    client = install_dummy_client(
+        monkeypatch, [("connect", False), ("message", make_dummy_message(b"42")), ("call", close_after_first)]
+    )
     handler.init_consumer("topic", "host", "user", "pass")
     generator = handler.consume()
     assert next(generator)["data"] == 42
+    first_consumed.set()
 
-    def close_on_loop(timeout: float = 1.0) -> int:
-        _ = timeout
-        handler.close_consumer()
-        return int(mqtt_handler.mqtt.MQTT_ERR_SUCCESS)
-
-    client.loop = close_on_loop  # type: ignore[method-assign]
     with pytest.raises(RuntimeError, match="consumer closed"):
         next(generator)
     assert client.disconnect_calls == 1
@@ -344,7 +350,8 @@ def test_mqtt_handler_reconnect_retries_with_capped_backoff_and_resubscribes(
 
 
 def test_mqtt_handler_reconnect_gives_up_after_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A prolonged disconnection raises so the worker can restart."""
+    """A prolonged disconnection raises so the worker can restart, after the messages received before it."""
+    monkeypatch.setenv("MQTT_RECONNECT_GIVE_UP_SECS", "0")
     client = install_dummy_client(
         monkeypatch,
         [("connect", False), ("message", make_dummy_message(b'{"k": 1}', topic="sensor/a")), ("disconnect", 1)],
@@ -357,8 +364,7 @@ def test_mqtt_handler_reconnect_gives_up_after_deadline(monkeypatch: pytest.Monk
     handler = mqtt_handler.MqttHandler()
     handler.init_consumer("sensor/a", "host", "user", "pass")
     generator = handler.consume()
-    next(generator)
-    monkeypatch.setenv("MQTT_RECONNECT_GIVE_UP_SECS", "0")
+    assert next(generator)["data"] == {"k": 1}
 
     with pytest.raises(RuntimeError, match="could not reconnect within"):
         next(generator)

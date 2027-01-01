@@ -92,6 +92,9 @@ class DummyClient:
             if callable(callback):
                 callback(self, None, None, event_value, None)
             return mqtt_handler.mqtt.MQTT_ERR_SUCCESS
+        if event_name == "call":
+            event_value()
+            return mqtt_handler.mqtt.MQTT_ERR_SUCCESS
         if event_name == "loop_error":
             return cast(int, event_value)
         if event_name == "loop_exception":
@@ -167,6 +170,23 @@ def test_mqtt_handler_consume_json_object(monkeypatch: pytest.MonkeyPatch) -> No
     assert client.subscribe_calls == [("t", 0)]
     assert client.username_pw == ("u", "p")
     assert client.client_id.startswith("dsdk-")
+
+
+def test_mqtt_handler_consumer_asks_for_a_clean_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A kept session would stay on the broker, and be queued for, after this process is gone."""
+    client = install_dummy_client(monkeypatch, [("connect", False), ("message", make_dummy_message(b"42"))])
+    constructed: list[dict[str, Any]] = []
+
+    def create_client(**kwargs: Any) -> DummyClient:
+        constructed.append(kwargs)
+        return client
+
+    monkeypatch.setattr(mqtt_handler, "create_mqtt_client", create_client)
+    handler = mqtt_handler.MqttHandler()
+    handler.init_consumer("t", "h", "u", "p")
+
+    assert next(handler.consume())["data"] == 42
+    assert constructed[0]["clean_session"] is True
 
 
 def test_mqtt_handler_consumer_uses_verified_tls_and_custom_ca(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -289,7 +309,7 @@ def test_mqtt_handler_reuses_client_and_subscribes_once_across_messages_and_gene
 
 
 def test_mqtt_handler_consume_resubscribes_on_resumed_session(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A resumed persistent session is no proof the subscription survived: subscribe anyway."""
+    """A resumed session is no proof the subscription survived: subscribe anyway."""
     client = install_dummy_client(
         monkeypatch,
         [("connect", True), ("message", make_dummy_message(b'{"k": 3}', topic="sensor/resume"))],
@@ -405,12 +425,13 @@ def test_mqtt_handler_on_connect_error_conditions(
     expected_error: str,
 ) -> None:
     handler = mqtt_handler.MqttHandler()
+    client = DummyClient()
     if init_topic:
         handler.init_consumer("t", "h", "u", "p")
+        consumer_state(handler).client = client
     else:
-        set_consumer_state(handler, mqtt_handler._MqttConsumerState(client_id="client-id"))
+        set_consumer_state(handler, mqtt_handler._MqttConsumerState(client_id="client-id", client=cast(Any, client)))
 
-    client = DummyClient()
     client.subscribe_result = subscribe_rc
     handler._on_connect(cast(Any, client), None, cast(Any, SimpleNamespace(session_present=False)), reason_code, None)
 
@@ -423,7 +444,8 @@ def test_mqtt_handler_on_connect_error_conditions(
 @pytest.mark.parametrize("reason_code", [0, None])
 def test_mqtt_handler_on_disconnect_handles_clean_disconnect(reason_code: int | None) -> None:
     handler = mqtt_handler.MqttHandler()
-    set_consumer_state(handler, mqtt_handler._MqttConsumerState(client_id="client-id", connected=True))
+    client = cast(Any, DummyClient())
+    set_consumer_state(handler, mqtt_handler._MqttConsumerState(client_id="client-id", client=client, connected=True))
 
-    handler._on_disconnect(cast(Any, DummyClient()), None, None, reason_code, None)
+    handler._on_disconnect(client, None, None, reason_code, None)
     assert consumer_state(handler).connected is False
