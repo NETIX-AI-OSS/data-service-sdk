@@ -51,6 +51,33 @@ def test_buffer_limits_bytes_but_always_keeps_the_newest_message(monkeypatch: py
     assert _payloads(buffer, 2) == [b"d" * 5, b"e" * 5]
 
 
+def test_buffer_stays_closed_when_a_callback_delivers_late() -> None:
+    buffer = mqtt_handler._MessageBuffer()
+    buffer.put(make_dummy_message(b"waiting"))
+    buffer.close()
+    buffer.put(make_dummy_message(b"late"))
+
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="consumer closed"):
+            buffer.get()
+    assert buffer.claim_reader() is False
+
+
+def test_no_new_reader_starts_before_the_last_failure_was_raised() -> None:
+    buffer = mqtt_handler._MessageBuffer()
+    assert buffer.claim_reader() is True
+    buffer.put(make_dummy_message(b"1"))
+    buffer.put(make_dummy_message(b"2"))
+    buffer.fail(ValueError("reader failed"))
+
+    assert _payloads(buffer, 1) == [b"1"]
+    assert buffer.claim_reader() is False
+    assert _payloads(buffer, 1) == [b"2"]
+    with pytest.raises(ValueError, match="reader failed"):
+        buffer.get()
+    assert buffer.claim_reader() is True
+
+
 def test_received_at_is_the_arrival_time_not_the_time_the_caller_reads_it(monkeypatch: pytest.MonkeyPatch) -> None:
     arrived: list[datetime] = []
     all_read = threading.Event()

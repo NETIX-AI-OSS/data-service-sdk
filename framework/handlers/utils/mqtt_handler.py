@@ -44,17 +44,29 @@ class _MessageBuffer:
         self._items: deque[tuple[Any, datetime, int]] = deque()
         self._bytes = 0
         self._failure: BaseException | None = None
+        self._has_reader = False
+        self._closed = False
         self._dropped = 0
         self._next_drop_warning = 0.0
+
+    def claim_reader(self) -> bool:
+        """Return True when the caller must start a reader: none runs, and the last one's failure was raised."""
+        with self._ready:
+            if self._has_reader or self._closed:
+                return False
+            self._has_reader = True
+            return True
 
     def put(self, message: Any) -> None:
         payload = message.payload
         size = len(payload) if isinstance(payload, (bytes, bytearray)) else 0
         dropped = 0
         with self._ready:
+            if self._closed:
+                return
             self._items.append((message, datetime.now(UTC), size))
             self._bytes += size
-            # The newest message always stays, even when it is over the byte limit by itself.
+            # The newest message always stays: one over the byte limit by itself is delivered, not lost.
             while len(self._items) > 1 and (
                 len(self._items) > MAX_BUFFERED_MESSAGES or self._bytes > MAX_BUFFERED_BYTES
             ):
@@ -71,22 +83,29 @@ class _MessageBuffer:
         """Wait for a message. A reader failure is raised once, after the messages that came before it."""
         with self._ready:
             while not self._items:
+                if self._closed:
+                    raise RuntimeError("MQTT consumer closed")
                 if self._failure is not None:
                     failure, self._failure = self._failure, None
+                    self._has_reader = False
                     raise failure
                 self._ready.wait()
             message, received_at, size = self._items.popleft()
             self._bytes -= size
             return message, received_at
 
-    def fail(self, error: BaseException, *, discard: bool = False) -> None:
+    def fail(self, error: BaseException) -> None:
         with self._ready:
-            if discard:
-                self._items.clear()
-                self._bytes = 0
-            if self._failure is None:
-                self._failure = error
+            self._failure = error
             self._ready.notify()
+
+    def close(self) -> None:
+        """Discard what is waiting and refuse anything a callback still delivers."""
+        with self._ready:
+            self._closed = True
+            self._items.clear()
+            self._bytes = 0
+            self._ready.notify_all()
 
 
 @dataclass
@@ -94,7 +113,6 @@ class _MqttConsumerState:
     client_id: str
     client: mqtt.Client | None = None
     messages: _MessageBuffer = field(default_factory=_MessageBuffer)
-    reader: threading.Thread | None = None
     connected: bool = False
     connect_error: RuntimeError | None = None
     closed: threading.Event = field(default_factory=threading.Event)
@@ -283,11 +301,10 @@ class MqttHandler:
         state = self._state_of(client)
         if state is None:
             raise RuntimeError("MQTT consumer not initialized")
-        if state.reader is None:
-            state.reader = threading.Thread(
+        if state.messages.claim_reader():
+            threading.Thread(
                 target=self._read_until_closed, args=(client, state), name="mqtt-consumer-reader", daemon=True
-            )
-            state.reader.start()
+            ).start()
         return state.messages.get()
 
     def _read_until_closed(self, client: mqtt.Client, state: _MqttConsumerState) -> None:
@@ -295,8 +312,6 @@ class MqttHandler:
         try:
             self._read_messages(client, state)
         except BaseException as error:
-            # Cleared first, so a caller that carries on after the error starts a new reader.
-            state.reader = None
             state.messages.fail(error)
 
     def _read_messages(self, client: mqtt.Client, state: _MqttConsumerState) -> None:
@@ -381,7 +396,7 @@ class MqttHandler:
         if state.client is not None:
             state.client.disconnect()
         self.__consumer_state = None
-        state.messages.fail(RuntimeError("MQTT consumer closed"), discard=True)
+        state.messages.close()
 
     def consume(self) -> Generator[MqttConsumedMessage]:
         logger.debug("Mqtt consume created")
