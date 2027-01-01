@@ -1,7 +1,7 @@
 # Review guide: data-service-sdk
 
 ## What this is
-Public (AGPL) Python 3.14 library, `uv`-managed, that data-service workers and several backend
+Public (AGPL) Python 3.15 library, `uv`-managed, that data-service workers and several backend
 services import: Kafka and MQTT consumers and producers, Redis TimeSeries utilities, database
 helpers, and Kubernetes worker deployment through k8s-utils-py. Services install it from a git tag
 (`data-service-sdk @ git+...@v2.0`), so a bug here lands in every worker on the next pin bump:
@@ -54,7 +54,7 @@ organisation.
 ## Do not flag
 - `TimeseriesManger` (sic): a public class name consumers import.
 - Broad `except Exception` in handlers: deliberate crash isolation (`BLE001` is ignored in `pyproject.toml`).
-- `except AttributeError, TypeError, json.JSONDecodeError:` without parentheses: valid on Python 3.14.
+- `except AttributeError, TypeError, json.JSONDecodeError:` without parentheses: valid since Python 3.14.
 - Commented-out code in the subscription factory: legacy behaviour consumers depend on.
 - `ConfigHandler.get_example_config` path: used only by consumer images.
 - `uv.lock` churn from Dependabot.
